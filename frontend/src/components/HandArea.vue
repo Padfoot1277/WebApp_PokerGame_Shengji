@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, watch } from "vue";
 import { useGameStore } from "../store/game";
-import { unavailableCard } from "../utils/play-feedback";
+import {
+  unavailableCard,
+  retainPossibleFollowSelection,
+} from "../utils/play-feedback";
 import { orderedHandGroups, suitToSymbol } from "../utils/card";
 import CardItem from "./CardItem.vue";
 const props = defineProps<{ selectedIds: number[] }>();
@@ -122,6 +125,15 @@ watch(
   () => {
     emit("update:selectedIds", []);
     emit("clear");
+  },
+);
+watch(
+  () => game.view,
+  (view) => {
+    const ids = retainPossibleFollowSelection(view, props.selectedIds);
+    if (ids.length === props.selectedIds.length) return;
+    gesture = null;
+    emit("update:selectedIds", ids);
   },
 );
 </script>

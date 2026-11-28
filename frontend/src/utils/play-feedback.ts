@@ -1,4 +1,27 @@
 import type { Card, ViewState } from "../types/view";
+// Prune only cards that cannot participate in any follow by suit. An invalid
+// combination (too many cards, for example) is still left for the player to edit.
+export function retainPossibleFollowSelection(
+  s: ViewState | null,
+  selected: number[],
+): number[] {
+  if (
+    !s ||
+    s.mySeat < 0 ||
+    s.phase !== "play_trick" ||
+    s.trick.turnSeat !== s.mySeat
+  )
+    return selected;
+  const lead = s.trick.playedMoves[s.trick.leaderSeat];
+  if (!lead || !lead.followMove.cards.length) return selected;
+  const matching = (s.myHand ?? [])
+    .flat()
+    .filter((c) => c.suit_class === lead.suitClass);
+  if (matching.length < lead.followMove.cards.length) return selected;
+  const possible = new Set(matching.map((c) => c.id));
+  return selected.filter((id) => possible.has(id));
+}
+
 export function unavailableCard(
   s: ViewState | null,
   card: Card | undefined,

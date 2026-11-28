@@ -2,6 +2,7 @@ import { isTrumpCard } from "../../frontend/src/utils/card";
 import {
   unavailableCard,
   floatingFeedback,
+  retainPossibleFollowSelection,
 } from "../../frontend/src/utils/play-feedback";
 import {
   showingLast,
@@ -177,6 +178,12 @@ const link = new GameConnection(
       const floating = floatingFeedback(floatBaseline ? null : view, next);
       floatBaseline = false;
       view = next;
+      const possible = retainPossibleFollowSelection(next, [...selected]);
+      if (possible.length !== selected.size) {
+        selected.clear();
+        possible.forEach((id) => selected.add(id));
+        gesture = null;
+      }
       if (
         floating.length &&
         visible &&

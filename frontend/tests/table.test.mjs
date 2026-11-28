@@ -111,6 +111,7 @@ const play = load(
 ).module.exports;
 test("hand selection waits for release and scrolling cancels the whole gesture", () => {
   const props = { selectedIds: [] };
+  const watchers = [];
   const script = readFileSync(
     new URL("../src/components/HandArea.vue", import.meta.url),
     "utf8",
@@ -138,7 +139,7 @@ test("hand selection waits for release and scrolling cancels the whole gesture",
                 return fn();
               },
             }),
-            watch() {},
+            watch: (source, callback) => watchers.push({ source, callback }),
           }
         : name.includes("store")
           ? { useGameStore: () => game }
@@ -190,6 +191,16 @@ test("hand selection waits for release and scrolling cancels the whole gesture",
     0,
     "vertical scrolling restores the pre-gesture selection",
   );
+  // A server snapshot makes this a follow turn while the hand stays unchanged.
+  props.selectedIds = [7, 8];
+  game.view.myHand[0].push({ id: 8, suit_class: "红桃" });
+  game.view.trick.leaderSeat = 1;
+  game.view.trick.playedMoves[1] = {
+    suitClass: "黑桃", followMove: { cards: [{}] },
+  };
+  const snapshotWatcher = watchers.find((w) => w.source() === game.view);
+  snapshotWatcher.callback(game.view);
+  assert.deepEqual(Array.from(props.selectedIds), [7]);
 });
 
 test("follow suit disables off-suit only when there are enough lead-suit cards", () => {
@@ -214,6 +225,35 @@ test("follow suit disables off-suit only when there are enough lead-suit cards",
   assert.equal(play.unavailableCard(s, spade), false);
   s.trick.playedMoves[1].followMove.cards.push({});
   assert.equal(play.unavailableCard(s, heart), false);
+});
+
+test("preselection prunes only impossible suits on our follow turn", () => {
+  const diamond = { id: 1, suit: "D", suit_class: "方块" };
+  const club = { id: 2, suit: "C", suit_class: "梅花" };
+  const s = {
+    phase: "play_trick", mySeat: 0, myHand: [[diamond], [club]],
+    trick: {
+      turnSeat: 1, leaderSeat: 1,
+      playedMoves: [null, { suitClass: "方块", followMove: { cards: [{}] } }],
+    },
+  };
+  const selected = [2, 1];
+  const prune = () => Array.from(play.retainPossibleFollowSelection(s, selected));
+  assert.deepEqual(prune(), [2, 1], "preselection waits for our turn");
+  s.trick.turnSeat = 0;
+  assert.deepEqual(prune(), [1], "keep the selected diamond, remove the club");
+  assert.deepEqual(selected, [2, 1], "do not mutate input selection");
+  s.trick.playedMoves[1].followMove.cards.push({});
+  assert.deepEqual(prune(), [2, 1], "one diamond following two cards can use a club");
+  s.myHand[0].push({ ...diamond, id: 3 });
+  assert.deepEqual(prune(), [1], "exactly enough diamonds excludes clubs too");
+  s.myHand = [[club]];
+  assert.deepEqual(prune(), [2, 1], "void suits can discard any suit");
+  s.trick.playedMoves[1] = null;
+  assert.deepEqual(prune(), [2, 1], "leading does not prune preselection");
+  s.phase = "bottom";
+  assert.deepEqual(prune(), [2, 1]);
+  assert.deepEqual(Array.from(play.retainPossibleFollowSelection(null, selected)), selected);
 });
 test("floating points only follow a new authoritative snapshot", () => {
   const before = {
