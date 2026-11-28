@@ -2,6 +2,7 @@ import type { ViewState } from "../types/view";
 import { defineStore } from "pinia";
 import { wsService } from "../services/ws";
 import type { ServerMessage } from "../types/protocol";
+import { enterRoom, redirectedRoom } from "../services/room-entry";
 
 type MessageItem = {
   id: number;
@@ -36,6 +37,16 @@ export const useGameStore = defineStore("game", {
     handleServerMessage(msg: ServerMessage) {
       // console.log('[WS MESSAGE]', msg)  // Debug专用
       switch (msg.type) {
+        case "room.redirect": {
+          const address = sessionStorage.getItem("shengji-url");
+          if (address) {
+            const entry = redirectedRoom(msg.game, msg.token, address);
+            this.disconnect();
+            this.view = null;
+            enterRoom(entry);
+          }
+          break;
+        }
         case "ack":
           this.pending = false;
           if (!msg.ok) this.pushMessage("error", msg.message);

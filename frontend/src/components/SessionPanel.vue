@@ -2,6 +2,7 @@
 import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import { useGameStore } from "../store/game";
 import { teamName, relativeSeat } from "../utils/seat";
+import { clearInvitation } from "../services/room-entry";
 const game = useGameStore();
 const sound = ref(localStorage.getItem("shengji-sound") !== "false");
 const vibration = ref(localStorage.getItem("shengji-vibration") !== "false");
@@ -99,6 +100,8 @@ function leaveRoom() {
     return;
   game.disconnect();
   game.view = null;
+  game.messages = [];
+  clearInvitation();
 }
 </script>
 <template>

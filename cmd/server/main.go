@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"upgrade-lan/internal/bot"
+	"upgrade-lan/internal/guandan"
+	"upgrade-lan/internal/lobby"
 	"upgrade-lan/internal/room"
 	"upgrade-lan/internal/ws"
 )
@@ -34,7 +36,11 @@ func main() {
 		log.Printf("room bots using rule search: max_hand=%d candidates=%d exact_tail=%d", policy.MaxHand, policy.Candidates, policy.ExactTail)
 	}
 	rm := room.NewManagerWithBotModel(model, mode == "hybrid")
+	gm := guandan.NewManager()
+	lobbies := lobby.New(rm, gm, rm.HasRoom, gm.HasRoom)
 	cleanup := func() {
+		lobbies.Cleanup()
+		gm.CleanupExpired(time.Now())
 		if err := rm.CleanupExpired(time.Now()); err != nil {
 			log.Println("expired room cleanup:", err)
 		}
@@ -49,9 +55,13 @@ func main() {
 	}()
 
 	room.RegisterArchive(http.DefaultServeMux)
+	http.HandleFunc("/api/rooms/type", lobbies.TypeHandler)
+	http.HandleFunc("/ws/guandan", func(w http.ResponseWriter, r *http.Request) {
+		ws.ServeWS(hub, lobbies.Router("guandan"), w, r)
+	})
 	http.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
 		// ws 只依赖一个 Router 接口（rm 实现它）
-		ws.ServeWS(hub, rm, w, r)
+		ws.ServeWS(hub, lobbies.Router("upgrade"), w, r)
 	})
 
 	http.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {

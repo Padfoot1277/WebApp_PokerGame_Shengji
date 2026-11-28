@@ -12,7 +12,7 @@ function boot() {
   const wsService = { send: (type,payload) => { sent.push({type,payload}); return true; }, close() {}, connect() {} };
   const module = {exports:{}};
   const source = ts.transpileModule(readFileSync(new URL("../src/store/game.ts",import.meta.url),"utf8"), { compilerOptions:{module:ts.ModuleKind.CommonJS} }).outputText;
-  vm.runInNewContext(source,{module,exports:module.exports,console,sessionStorage:{setItem(){},removeItem(){}},require: name => name === "../services/ws" ? {wsService} : require(name)});
+  vm.runInNewContext(source,{module,exports:module.exports,console,sessionStorage:{setItem(){},removeItem(){}},require: name => name === "../services/ws" ? {wsService} : name === "../services/room-entry" ? {} : require(name)});
   setActivePinia(createPinia());
   return { game: module.exports.useGameStore(), sent };
 }

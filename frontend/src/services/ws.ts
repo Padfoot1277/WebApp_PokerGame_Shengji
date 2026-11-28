@@ -1,4 +1,5 @@
 import type { ServerMessage, ClientEvent } from "../types/protocol";
+import { rememberRoom } from "./room-history";
 type Status = "idle" | "connecting" | "open" | "closed";
 class WSService {
   private ws: WebSocket | null = null;
@@ -45,6 +46,7 @@ class WSService {
         return;
       }
       if (msg.type === "hello") {
+        rememberRoom("upgrade", this.url);
         this.retry = 0;
         this.status?.("open");
         sessionStorage.setItem("shengji-token", msg.token);

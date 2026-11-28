@@ -1,5 +1,6 @@
 import type { ViewState } from "./view";
 export type ServerMessage =
+  | { type: "room.redirect"; game: "upgrade" | "guandan"; token: string }
   | { type: "hello"; uid: string; token: string; name: string }
   | { type: "snapshot"; state: ViewState }
   | { type: "error" | "notice"; message: string; code?: string }

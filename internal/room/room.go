@@ -169,6 +169,30 @@ func (r *Room) Run() {
 }
 
 func (r *Room) handleEvent(c transport.Client, typ string, raw json.RawMessage) (any, *game.AppError) {
+	if typ == "room.reset_lobby" || typ == "room.set_record" {
+		if r.state.Phase != game.PhaseLobby {
+			return nil, game.ErrInvalidPayload.WithInfo("只能在准备阶段设置")
+		}
+		if typ == "room.reset_lobby" {
+			for i := range r.state.Seats {
+				r.state.Seats[i] = game.SeatState{Team: game.TeamOfSeat(i)}
+			}
+			r.state.HideRecord = true
+		} else {
+			var p struct {
+				Enabled *bool `json:"recordEnabled"`
+			}
+			if json.Unmarshal(raw, &p) != nil || p.Enabled == nil {
+				return nil, game.ErrInvalidPayload
+			}
+			r.state.HideRecord = !*p.Enabled
+			for i := range r.state.Seats {
+				r.state.Seats[i].Ready = false
+			}
+		}
+		r.state.Version++
+		return nil, nil
+	}
 	if typ == "room.add_bot" || typ == "room.remove_bot" {
 		return nil, r.changeBot(c, typ == "room.add_bot")
 	}

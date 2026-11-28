@@ -36,6 +36,8 @@ export interface Move {
   info: string;
 }
 export interface ViewState {
+  isHost?: boolean;
+  hostName?: string;
   roomId: string;
   phase: Phase;
   version: number;
