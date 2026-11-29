@@ -10,7 +10,11 @@ import RoomLobby from "../components/RoomLobby.vue";
 import Record from "../components/Record.vue";
 import SeatIdentity from "../components/SeatIdentity.vue";
 import FloatingFeedback from "../components/FloatingFeedback.vue";
-import { tableMoves, passedOwnTurn } from "../guandan/table";
+import {
+  tableMoves,
+  passedOwnTurn,
+  completedReturnNotice,
+} from "../guandan/table";
 import {
   handRows,
   handLayoutNames,
@@ -30,6 +34,16 @@ import { rankName, type Message, type View } from "../guandan/types";
 const view = ref<View | null>(null);
 const error = ref("");
 const selected = ref<number[]>([]);
+const returnDialog = ref<HTMLDialogElement | null>(null);
+const returnNotice = ref("");
+watch(
+  returnNotice,
+  (notice) => {
+    if (notice) returnDialog.value?.showModal();
+    else returnDialog.value?.close();
+  },
+  { flush: "post" },
+);
 const handLayout = ref<HandLayout>("compact");
 const rows = computed(() =>
   handRows(view.value?.hand ?? [], handLayout.value, view.value?.level ?? 2),
@@ -182,6 +196,16 @@ function receive(message: Message) {
   if (message.type === "snapshot") {
     const old = view.value;
     view.value = message.state;
+    const returned = completedReturnNotice(old, message.state);
+    if (returned) {
+      returnNotice.value = returned;
+    } else if (
+      old?.roomId !== message.state.roomId ||
+      old?.round !== message.state.round ||
+      message.state.phase !== "play"
+    ) {
+      returnNotice.value = "";
+    }
     if (
       !old ||
       old.round !== message.state.round ||
@@ -224,6 +248,7 @@ function join(entry: RoomEntry) {
   }
 }
 function leave() {
+  returnNotice.value = "";
   clearInvitation();
   connection.close();
   sessionStorage.removeItem("guandan-url");
@@ -295,6 +320,17 @@ onUnmounted(() => connection.close());
 
 <template>
   <div class="view-container gd-view">
+    <dialog
+      ref="returnDialog"
+      class="return-dialog"
+      aria-labelledby="return-dialog-title"
+      aria-describedby="return-dialog-message"
+      @close="returnNotice = ''"
+    >
+      <h3 id="return-dialog-title">还贡完成</h3>
+      <p id="return-dialog-message">{{ returnNotice }}</p>
+      <form method="dialog"><button autofocus>知道了</button></form>
+    </dialog>
     <div v-if="view" class="connection-banner">
       <div class="actions">
         <button class="secondary" @click="leave">返回大厅</button
@@ -370,12 +406,6 @@ onUnmounted(() => connection.close());
           逢人配</span
         >
       </section>
-      <p
-        v-if="view.phase === 'play' && view.exchangeLog?.length"
-        class="panel exchange-complete"
-      >
-        本局开始：{{ view.exchangeLog[view.exchangeLog.length - 1] }}
-      </p>
       <section
         v-if="view.phase === 'settle' || view.phase === 'over'"
         class="panel settlement"
@@ -507,39 +537,6 @@ onUnmounted(() => connection.close());
           v-if="['play', 'tribute', 'return'].includes(view.phase)"
           class="hand-workspace"
         >
-          <section
-            v-if="view.phase === 'tribute' || view.phase === 'return'"
-            class="panel tribute-panel"
-          >
-            <h3>{{ view.phase === "tribute" ? "进贡" : "还贡" }}</h3>
-            <p>{{ view.exchangeReason }}</p>
-            <p v-for="(tribute, index) in view.tributes" :key="tribute.from">
-              <template v-if="view.phase === 'tribute'">
-                {{ player(tribute.from) }}：{{
-                  tribute.submitted
-                    ? "已确认进贡，等待其余玩家"
-                    : "待选取最大的非逢人配牌"
-                }}
-                <span v-if="tribute.to >= 0"> → {{ player(tribute.to) }}</span>
-              </template>
-              <template v-else>
-                {{ player(tribute.from) }} →
-                {{ player(tribute.to) }}：<GuandanCard
-                  :card="tribute.card"
-                  :level="view.level"
-                  readonly
-                />
-                {{ view.returned[index] ? "已确认还贡" : "等待还贡" }}
-              </template>
-            </p>
-            <p class="muted">
-              {{
-                view.phase === "tribute"
-                  ? "请在手牌中点选一张，再点击“确认进贡”；逢人配不能进贡，选择较小的牌会报错。双贡全部确认后一起交付，较大的交给头游；同点数各交给自己的上家。"
-                  : "收贡者需各还一张自然点数不超过10的牌；全手均大于10时还最小牌。双贡还牌在双方都确认后一起交换。"
-              }}
-            </p>
-          </section>
           <section v-if="mySeat >= 0" class="panel hand-panel">
             <header class="hand-heading">
               <h3>我的手牌</h3>
@@ -652,6 +649,33 @@ onUnmounted(() => connection.close());
   </div>
 </template>
 <style scoped>
+.return-dialog {
+  width: min(360px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+  box-sizing: border-box;
+  border: 1px solid #c3cec6;
+  border-radius: 16px;
+  padding: 20px;
+  color: var(--text-main);
+  background: #fff;
+  box-shadow: 0 12px 40px #0003;
+}
+.return-dialog::backdrop {
+  background: #0006;
+}
+.return-dialog h3 {
+  margin: 0 0 12px;
+}
+.return-dialog p {
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.return-dialog form {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
 .connection-banner,
 .table-heading,
 .game-summary,

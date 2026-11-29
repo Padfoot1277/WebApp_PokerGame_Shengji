@@ -19,6 +19,21 @@ function move(ranks, kind, rank) {
   return { pass: false, cards: ranks.map((rank, id) => ({ id, rank, suit: id % 2 ? "H" : "S" })), pattern: { kind, rank } };
 }
 
+test("return receipt notice reaches every seat once after delivery, without replaying old rounds", () => {
+  const before = {roomId:"r",round:2,phase:"return"};
+  const notice = "甲向乙还♠2；丙向丁还♥3。还贡完成，由乙领出。";
+  const after = {...before,phase:"play",exchangeLog:["进贡完成",notice],notice};
+  for (const mySeat of [-1,0,1,2,3]) {
+    assert.equal(table.completedReturnNotice({...before,mySeat},{...after,mySeat}),notice);
+  }
+  assert.equal(table.completedReturnNotice(after,after),"");
+  assert.equal(table.completedReturnNotice(null,after),"");
+  assert.equal(table.completedReturnNotice({...before,phase:"tribute"},before),"");
+  assert.equal(table.completedReturnNotice(before,{...after,roomId:"other"}),"");
+  assert.equal(table.completedReturnNotice(before,{...after,round:3}),"");
+  assert.equal(table.completedReturnNotice(before,{...after,exchangeLog:[]}),notice);
+});
+
 test("hand layout cycles through compact, rank rows and suit rows without changing cards", () => {
   const cards = [
     {id:0,suit:"S",rank:3},{id:1,suit:"H",rank:3},

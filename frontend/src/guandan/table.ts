@@ -1,5 +1,18 @@
 import type { Card, Move, View } from "./types";
 
+export function completedReturnNotice(before: View | null, next: View): string {
+  if (
+    !before ||
+    before.roomId !== next.roomId ||
+    before.round !== next.round ||
+    before.phase !== "return" ||
+    next.phase !== "play"
+  )
+    return "";
+  const events = next.exchangeLog ?? [];
+  return events[events.length - 1] || next.notice;
+}
+
 export function passedOwnTurn(before: View | null, next: View): boolean {
   return (
     !!before &&
