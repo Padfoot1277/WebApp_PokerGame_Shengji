@@ -8,6 +8,9 @@ import RoomActions from "../guandan/RoomActions.vue";
 import ConnectionPanel from "../components/ConnectionPanel.vue";
 import RoomLobby from "../components/RoomLobby.vue";
 import Record from "../components/Record.vue";
+import SeatIdentity from "../components/SeatIdentity.vue";
+import FloatingFeedback from "../components/FloatingFeedback.vue";
+import { tableMoves } from "../guandan/table";
 import GameRules from "../components/GameRules.vue";
 import {
   redirectedRoom,
@@ -16,19 +19,11 @@ import {
   type RoomEntry,
 } from "../services/room-entry";
 import { seatOffsets } from "../utils/table";
-import {
-  rankName,
-  type Message,
-  type Pattern,
-  type View,
-} from "../guandan/types";
-import { relativeSeat } from "../utils/seat";
+import { rankName, type Message, type View } from "../guandan/types";
 
 const view = ref<View | null>(null);
 const error = ref("");
 const selected = ref<number[]>([]);
-const patterns = ref<Pattern[]>([]);
-const declaration = ref("");
 const history = ref(false);
 const logs = ref<string[]>([]);
 const optionsOpen = ref(false);
@@ -66,8 +61,44 @@ const canSelect = computed(
     !history.value &&
     (view.value?.phase === "play" || mustReturn.value),
 );
-const displayedMoves = computed(() =>
-  history.value ? view.value?.previous : view.value?.moves,
+const displayedMoves = computed(() => tableMoves(view.value, history.value));
+const patternNames: Record<string, string> = {
+  single: "单张",
+  pair: "对子",
+  triple: "三张",
+  full: "三带二",
+  straight: "顺子",
+  pairs: "三连对",
+  triples: "钢板",
+  bomb: "炸弹",
+  flush: "同花顺",
+  kings: "四王炸",
+};
+const seatTags = computed(() =>
+  [0, 1, 2, 3].map((index) => {
+    const v = view.value;
+    const tags: { key: string; text: string; label: string; tone?: string }[] =
+      [];
+    if (!v) return tags;
+    if (!history.value && v.phase === "play" && v.turn === index)
+      tags.push({ key: "turn", text: "⏳", label: "轮到", tone: "turn" });
+    const pattern = displayedMoves.value?.[index]?.pattern;
+    if (pattern && !displayedMoves.value?.[index]?.pass) {
+      const label = patternNames[pattern.kind] || "出牌";
+      tags.push({ key: "pattern", text: label, label });
+    }
+    const seat = v.seats[index];
+    if (seat?.place) {
+      const label =
+        ["", "头游", "二游", "三游", "末游"][seat.place] || "已出完";
+      tags.push({ key: "place", text: label, label });
+    }
+    if (between.value && seat?.ready)
+      tags.push({ key: "ready", text: "已准备", label: "已准备" });
+    if (!seat?.online)
+      tags.push({ key: "offline", text: "📴 离线", label: "离线" });
+    return tags;
+  }),
 );
 const guide = computed(() => {
   const v = view.value;
@@ -87,7 +118,7 @@ const guide = computed(() => {
 });
 function player(seat: number) {
   const name = view.value?.seats[seat]?.name;
-  return `${relativeSeat(seat, mySeat.value)}${name ? ` · ${name}` : ""}`;
+  return name || `座位 ${seat + 1}`;
 }
 function lobbyAction(type: string, payload: unknown = {}) {
   const mapped: Record<string, string> = {
@@ -127,14 +158,6 @@ function receive(message: Message) {
       );
     if (message.state.notice && message.state.notice !== old?.notice)
       logs.value = [...logs.value, message.state.notice].slice(-50);
-  } else if (message.type === "analysis") {
-    if (
-      [...message.cardIds].sort((a, b) => a - b).join() ===
-      [...selected.value].sort((a, b) => a - b).join()
-    ) {
-      patterns.value = message.patterns ?? [];
-      if (!patterns.value.length) error.value = "所选手牌不能组成合法牌型。";
-    }
   } else if (message.type === "ack") {
     if (!message.ok) error.value = message.message;
   } else if (message.type === "error" || message.type === "notice")
@@ -202,13 +225,6 @@ watch(
 watch(pending, (value) => {
   if (value) gesture.reset();
 });
-watch(
-  () => selected.value.join(","),
-  () => {
-    patterns.value = [];
-    declaration.value = "";
-  },
-);
 watch(history, () => {
   gesture.reset();
   selected.value = [];
@@ -268,9 +284,7 @@ onUnmounted(() => connection.close());
         }}</span
       >
     </div>
-    <p v-if="error" class="panel error" role="alert">
-      {{ error }} <button class="secondary" @click="error = ''">关闭</button>
-    </p>
+    <FloatingFeedback :error-message="error" />
     <ConnectionPanel
       v-if="!view"
       default-game="guandan"
@@ -413,25 +427,20 @@ onUnmounted(() => connection.close());
               }"
             >
               <header>
-                <strong>{{ player(index) }}</strong
-                ><span v-if="!view.seats[index]?.online">离线</span>
-              </header>
-              <p class="muted">
-                <template v-if="view.seats[index]?.place">{{
-                  ["", "头游", "二游", "三游", "末游"][view.seats[index]!.place]
-                }}</template
-                ><template v-else>剩 {{ view.seats[index]?.count }} 张</template
-                ><span v-if="between && view.seats[index]?.ready">
-                  · 已准备</span
+                <SeatIdentity
+                  :name="player(index)"
+                  :tags="seatTags[index] ?? []"
+                />
+                <span
+                  class="remaining-count"
+                  :aria-label="`剩余 ${view.seats[index]?.count ?? 0} 张牌`"
+                  >{{ view.seats[index]?.count ?? 0 }}</span
                 >
-              </p>
+              </header>
               <template v-if="displayedMoves?.[index]"
                 ><p v-if="displayedMoves[index]?.pass" class="pass">过</p>
                 <template v-else
-                  ><p class="move-label">
-                    {{ displayedMoves[index]?.pattern?.label }}
-                  </p>
-                  <GuandanCard
+                  ><GuandanCard
                     v-for="card in displayedMoves[index]?.cards"
                     :key="card.id"
                     :card="card"
@@ -467,13 +476,7 @@ onUnmounted(() => connection.close());
             </p>
           </section>
           <section v-if="mySeat >= 0" class="panel hand-panel">
-            <h3>
-              我的手牌
-              <small
-                >{{ view.hand.length }} 张 · 已选
-                {{ selected.length }} 张</small
-              >
-            </h3>
+            <h3>我的手牌</h3>
             <p v-if="!view.hand.length" class="muted">已出完，等待本局结束。</p>
             <div
               class="hand-cards"
@@ -508,7 +511,6 @@ onUnmounted(() => connection.close());
                   @click="
                     send('game.play', {
                       cardIds: selected,
-                      pattern: declaration,
                     })
                   "
                 >
@@ -529,27 +531,6 @@ onUnmounted(() => connection.close());
                 清空
               </button>
             </div>
-            <details v-if="!mustReturn" class="hand-tools">
-              <summary>牌型选择</summary>
-              <button
-                class="secondary"
-                :disabled="!usable || !selected.length || history"
-                @click="send('game.analyze', { cardIds: selected })"
-              >
-                识别所选牌</button
-              ><label v-if="patterns.length" class="pattern-label"
-                >牌型<select v-model="declaration">
-                  <option value="">自动选择最大合法牌型</option>
-                  <option
-                    v-for="pattern in patterns"
-                    :key="pattern.key"
-                    :value="pattern.key"
-                  >
-                    {{ pattern.label }}
-                  </option>
-                </select></label
-              >
-            </details>
           </section>
           <section v-else class="panel muted">观战中</section>
         </div>
@@ -578,7 +559,6 @@ onUnmounted(() => connection.close());
 .table-heading,
 .game-summary,
 .actions,
-.seat header,
 .room-options {
   display: flex;
   align-items: center;
@@ -587,8 +567,7 @@ onUnmounted(() => connection.close());
 }
 .connection-banner,
 .table-heading,
-.game-summary,
-.seat header {
+.game-summary {
   justify-content: space-between;
 }
 .connection-banner {
@@ -699,11 +678,27 @@ label {
   overflow-wrap: anywhere;
 }
 .seat header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
   font-size: 13px;
 }
-.seat header span {
+.seat :deep(.seat-identity) {
+  gap: 4px;
+}
+.seat :deep(.has-tags .nickname) {
+  max-width: min(65%, calc(100% - 28px));
+}
+.remaining-count {
+  padding: 3px 7px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.78);
+  color: #466557;
   font-size: 12px;
-  color: #a15042;
+  line-height: 1.3;
+  white-space: nowrap;
 }
 .seat.active {
   border-color: #b37e14;
@@ -721,10 +716,6 @@ label {
   font-weight: 600;
   padding: 8px 0;
 }
-.move-label {
-  font-size: 12px;
-  margin: 4px 0;
-}
 .empty-move {
   padding: 10px 0;
   color: var(--text-muted);
@@ -740,39 +731,9 @@ label {
 .hand-actions {
   margin-top: 8px;
 }
-.hand-tools {
-  margin-top: 12px;
-}
-.hand-tools button,
-.pattern-label {
-  margin-top: 10px;
-}
-.pattern-label {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  font-size: 13px;
-}
-select {
-  flex: 1;
-  min-width: 0;
-  padding: 8px;
-  border: 1px solid #cad9cf;
-  border-radius: 8px;
-  background: white;
-  color: var(--text-main);
-  font: inherit;
-}
 .settlement {
   background: #edf7ef;
   border-color: #a9c9ad;
-}
-.error {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  color: var(--color-error);
 }
 .history-note {
   background: #e5eff3;
@@ -795,6 +756,10 @@ select {
   }
   .seat {
     padding: 6px;
+  }
+  .remaining-count {
+    padding: 2px 4px;
+    font-size: 11px;
   }
   .table-heading {
     font-size: 12px;

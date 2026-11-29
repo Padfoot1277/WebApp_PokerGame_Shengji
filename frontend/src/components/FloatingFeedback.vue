@@ -2,6 +2,7 @@
 import { ref, watch, onUnmounted } from "vue";
 import { useGameStore } from "../store/game";
 import { floatingFeedback } from "../utils/play-feedback";
+const props = defineProps<{ errorMessage?: string }>();
 const game = useGameStore();
 const lines = ref<string[]>([]);
 const errorTone = ref(false);
@@ -10,6 +11,7 @@ let baseline = true;
 watch(
   () => game.wsStatus,
   () => {
+    if (props.errorMessage !== undefined) return;
     baseline = true;
     lines.value = [];
     clearTimeout(timer);
@@ -18,6 +20,7 @@ watch(
 watch(
   () => game.view,
   (next, before) => {
+    if (props.errorMessage !== undefined) return;
     if (!next || baseline) {
       baseline = false;
       return;
@@ -37,15 +40,27 @@ watch(
 watch(
   () => game.messages[game.messages.length - 1],
   (message) => {
+    if (props.errorMessage !== undefined) return;
     if (message?.level !== "error") return;
-    errorTone.value = true;
-    lines.value = [message.text.replace(/ \([A-Z_]+\)$/, "")];
-    clearTimeout(timer);
+    showError(message.text);
+  },
+);
+function showError(message: string) {
+  clearTimeout(timer);
+  errorTone.value = !!message;
+  lines.value = message ? [message.replace(/ \([A-Z_]+\)$/, "")] : [];
+  if (message)
     timer = setTimeout(() => {
       lines.value = [];
       errorTone.value = false;
     }, 3200);
+}
+watch(
+  () => props.errorMessage,
+  (message) => {
+    if (message !== undefined) showError(message);
   },
+  { immediate: true },
 );
 onUnmounted(() => clearTimeout(timer));
 </script>

@@ -34,6 +34,34 @@ func must(t *testing.T, err error) {
 	}
 }
 
+func TestAutomaticPlayChoosesHighestWildcardInterpretation(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		hand []Card
+		kind string
+		rank int
+	}{
+		{"highest straight", []Card{{0, "S", 3}, {1, "D", 4}, {2, "C", 5}, {3, "S", 6}, {4, "H", 2}}, "straight", 7},
+		{"flush beats ordinary straight", []Card{{0, "S", 3}, {1, "S", 4}, {2, "S", 5}, {3, "S", 6}, {4, "H", 2}}, "flush", 7},
+		{"bomb beats full house", []Card{{0, "S", 9}, {1, "D", 9}, {2, "C", 9}, {3, "H", 2}, {4, "H", 2}}, "bomb", 9},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewGame()
+			g.Phase = "play"
+			g.Turn = 0
+			g.Hands[0] = tc.hand
+			ids := []int{}
+			for _, c := range tc.hand {
+				ids = append(ids, c.ID)
+			}
+			must(t, g.Play(0, ids, ""))
+			if g.Last.Pattern.Kind != tc.kind || g.Last.Pattern.Rank != tc.rank {
+				t.Fatalf("automatic pattern: %+v", g.Last.Pattern)
+			}
+		})
+	}
+}
+
 func TestPatterns(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
