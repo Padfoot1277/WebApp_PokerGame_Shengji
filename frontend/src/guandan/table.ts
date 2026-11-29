@@ -1,5 +1,17 @@
 import type { Card, Move, View } from "./types";
 
+export function passedOwnTurn(before: View | null, next: View): boolean {
+  return (
+    !!before &&
+    before.roomId === next.roomId &&
+    before.round === next.round &&
+    next.mySeat >= 0 &&
+    before.turn === next.mySeat &&
+    next.turn !== next.mySeat &&
+    next.moves[next.mySeat]?.pass === true
+  );
+}
+
 // Sort physical cards without changing their rank or wildcard declaration.
 export function orderedPlayedCards(move: Move): Card[] {
   const pattern = move.pattern;

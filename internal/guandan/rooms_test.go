@@ -171,7 +171,8 @@ func TestPendingReturnHiddenFromSpectators(t *testing.T) {
 	g := fixture()
 	g.LastFinish = []int{0, 2, 1, 3}
 	g.setupTribute()
-	must(t, g.Return(g.Tributes[0].To, []int{g.Hands[g.Tributes[0].To][0].ID}))
+	submitAllTributes(t, &g)
+	must(t, g.Return(g.Tributes[0].To, []int{botReturn(&g, g.Tributes[0].To)}))
 	r := &room{savedRoom: savedRoom{Game: g}, clients: map[string]transport.Client{}}
 	v := snapshot("r", r, "observer")
 	if v["tributes"].([]Tribute)[0].Returned != nil || !v["returned"].([]bool)[0] {

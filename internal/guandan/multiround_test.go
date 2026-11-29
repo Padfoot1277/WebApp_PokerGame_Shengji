@@ -129,12 +129,22 @@ func TestWebSocketTwoCompleteRoundsAndTribute(t *testing.T) {
 		// A fixed command script exercises the complete public protocol: each
 		// leader plays one card and everyone else passes. This is a lifecycle
 		// test, not a production bot or a strategy-strength comparison.
-		for state.Phase == "play" || state.Phase == "return" {
+		for state.Phase == "play" || state.Phase == "return" || state.Phase == "tribute" {
 			steps++
 			if steps > 500 {
 				t.Fatal("round did not settle")
 			}
-			if state.Phase == "return" {
+			if state.Phase == "tribute" {
+				for _, tr := range state.Tributes {
+					if !tr.Submitted {
+						v := peers[tr.From].atVersion(t, state.Version)
+						g := state.Game
+						g.Hands[tr.From] = v.Hand
+						state = peers[tr.From].send(t, "game.tribute", map[string]any{"cardIds": []int{g.largestTribute(tr.From).ID}})
+						break
+					}
+				}
+			} else if state.Phase == "return" {
 				for i, tr := range state.Tributes {
 					if state.Returned[i] {
 						continue

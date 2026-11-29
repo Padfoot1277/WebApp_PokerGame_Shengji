@@ -4,8 +4,10 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"sort"
+	"strings"
 )
 
 type Seat struct {
@@ -21,33 +23,36 @@ type Move struct {
 	Pass    bool     `json:"pass"`
 }
 type Tribute struct {
-	From     int   `json:"from"`
-	To       int   `json:"to"`
-	Card     Card  `json:"card"`
-	Returned *Card `json:"returned,omitempty"`
+	Submitted bool  `json:"submitted"`
+	From      int   `json:"from"`
+	To        int   `json:"to"`
+	Card      Card  `json:"card"`
+	Returned  *Card `json:"returned,omitempty"`
 }
 type Game struct {
-	RecordEnabled bool      `json:"recordEnabled"`
-	Played        []Card    `json:"played"`
-	Phase         string    `json:"phase"`
-	Seats         [4]Seat   `json:"seats"`
-	Hands         [4][]Card `json:"hands"`
-	Levels        [2]int    `json:"levels"`
-	Level         int       `json:"level"`
-	PlayingTeam   int       `json:"playingTeam"`
-	Round         int       `json:"round"`
-	Turn          int       `json:"turn"`
-	LastSeat      int       `json:"lastSeat"`
-	Last          *Move     `json:"last"`
-	Moves         [4]*Move  `json:"moves"`
-	Previous      [4]*Move  `json:"previous"`
-	Passes        int       `json:"passes"`
-	Finish        []int     `json:"finish"`
-	LastFinish    []int     `json:"lastFinish"`
-	Tributes      []Tribute `json:"tributes"`
-	Result        string    `json:"result"`
-	Notice        string    `json:"notice"`
-	Version       int       `json:"version"`
+	ExchangeLog    []string  `json:"exchangeLog"`
+	ExchangeReason string    `json:"exchangeReason"`
+	RecordEnabled  bool      `json:"recordEnabled"`
+	Played         []Card    `json:"played"`
+	Phase          string    `json:"phase"`
+	Seats          [4]Seat   `json:"seats"`
+	Hands          [4][]Card `json:"hands"`
+	Levels         [2]int    `json:"levels"`
+	Level          int       `json:"level"`
+	PlayingTeam    int       `json:"playingTeam"`
+	Round          int       `json:"round"`
+	Turn           int       `json:"turn"`
+	LastSeat       int       `json:"lastSeat"`
+	Last           *Move     `json:"last"`
+	Moves          [4]*Move  `json:"moves"`
+	Previous       [4]*Move  `json:"previous"`
+	Passes         int       `json:"passes"`
+	Finish         []int     `json:"finish"`
+	LastFinish     []int     `json:"lastFinish"`
+	Tributes       []Tribute `json:"tributes"`
+	Result         string    `json:"result"`
+	Notice         string    `json:"notice"`
+	Version        int       `json:"version"`
 }
 
 func NewGame() Game {
@@ -166,6 +171,8 @@ func (g *Game) Deal() error {
 	g.Passes = 0
 	g.Finish = nil
 	g.Tributes = nil
+	g.ExchangeLog = nil
+	g.ExchangeReason = ""
 	g.Notice = "新一局开始"
 	g.Result = ""
 	if len(g.LastFinish) == 0 {
@@ -174,68 +181,13 @@ func (g *Game) Deal() error {
 			return err
 		}
 		g.Turn = int(n.Int64())
+		g.ExchangeReason = "首局无需进贡或还贡，由" + g.seatName(g.Turn) + "随机领出。"
+		g.exchangeNotice(g.ExchangeReason)
 	} else {
 		g.setupTribute()
 	}
 	g.sortHands()
 	return nil
-}
-
-func (g *Game) setupTribute() {
-	f := g.LastFinish
-	head := f[0]
-	losers := []int{f[3]}
-	if f[0]%2 == f[1]%2 {
-		losers = []int{f[2], f[3]}
-	}
-	kings := 0
-	for _, s := range losers {
-		for _, c := range g.Hands[s] {
-			if c.Rank == 16 {
-				kings++
-			}
-		}
-	}
-	if kings == 2 {
-		g.Turn = head
-		g.Notice = "进贡方持有两个大王，抗贡；由上局头游领出"
-		return
-	}
-	tribute := func(s int) Card {
-		var best Card
-		best.Rank = -1
-		for _, c := range g.Hands[s] {
-			if !wild(c, g.Level) && (best.Rank < 0 || power(c.Rank, g.Level) > power(best.Rank, g.Level)) {
-				best = c
-			}
-		}
-		return best
-	}
-	if len(losers) == 1 {
-		g.Tributes = []Tribute{{From: losers[0], To: head, Card: tribute(losers[0])}}
-	} else {
-		a, b := losers[0], losers[1]
-		ca, cb := tribute(a), tribute(b)
-		if power(ca.Rank, g.Level) < power(cb.Rank, g.Level) {
-			a, b = b, a
-			ca, cb = cb, ca
-		}
-		toA, toB := head, (head+2)%4
-		if ca.Rank == cb.Rank {
-			toA = (a + 3) % 4
-			toB = (b + 3) % 4
-		}
-		g.Tributes = []Tribute{{From: a, To: toA, Card: ca}, {From: b, To: toB, Card: cb}}
-	}
-	for _, t := range g.Tributes {
-		g.remove(t.From, []Card{t.Card})
-		g.Hands[t.To] = append(g.Hands[t.To], t.Card)
-		if t.To == head {
-			g.Turn = t.From
-		}
-	}
-	g.Phase = "return"
-	g.Notice = "进贡已完成，请收贡者各选一张不超过10的牌还贡"
 }
 
 func (g *Game) Return(seat int, ids []int) error {
@@ -270,6 +222,7 @@ func (g *Game) Return(seat int, ids []int) error {
 	g.Tributes[index].Returned = &c
 	for _, t := range g.Tributes {
 		if t.Returned == nil {
+			g.exchangeNotice(g.seatName(seat) + "已确认还贡，等待其余收贡者确认；双方完成后同时交换还牌。")
 			return nil
 		}
 	}
@@ -278,7 +231,11 @@ func (g *Game) Return(seat int, ids []int) error {
 	}
 	g.sortHands()
 	g.Phase = "play"
-	g.Notice = "还贡完成，由向头游进贡者领出"
+	details := []string{}
+	for _, t := range g.Tributes {
+		details = append(details, fmt.Sprintf("%s向%s还%s", g.seatName(t.To), g.seatName(t.From), cardText(*t.Returned)))
+	}
+	g.exchangeNotice(strings.Join(details, "；") + "。还贡完成，由" + g.seatName(g.Turn) + "领出。")
 	return nil
 }
 

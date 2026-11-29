@@ -73,7 +73,8 @@ defineEmits<{ toggle: [id: number] }>();
 .joker .rank {
   font-size: 15px;
 }
-.level {
+.level,
+.joker {
   border: 2px solid #e4bd37;
 }
 .wild {

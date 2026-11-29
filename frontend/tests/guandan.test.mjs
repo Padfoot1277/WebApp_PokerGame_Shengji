@@ -147,5 +147,6 @@ test("turn reminder signals only our actionable turn or outstanding tribute retu
   assert.equal(turnSignal(v),"");v.turn=0;const key=turnSignal(v);assert.ok(key);
   assert.equal(turnSignal({...v,version:999,notice:"room vote"}),key);
   assert.equal(turnSignal({...v,mySeat:-1}),"");
+  v.phase="tribute";v.tributes=[{from:0,submitted:false}];assert.ok(turnSignal(v));v.tributes[0].submitted=true;assert.equal(turnSignal(v),"");
   v.phase="return";v.tributes=[{to:0}];v.returned=[false];assert.ok(turnSignal(v));v.returned=[true];assert.equal(turnSignal(v),"");
 });

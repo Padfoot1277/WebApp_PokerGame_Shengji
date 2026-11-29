@@ -203,7 +203,12 @@ func snapshot(id string, r *room, uid string) map[string]any {
 	returned := make([]bool, len(tributes))
 	for i := range tributes {
 		returned[i] = tributes[i].Returned != nil
-		if g.Phase == "return" {
+		if g.Phase == "tribute" {
+			tributes[i].Card = Card{}
+		} else {
+			tributes[i].Submitted = true // Compatible with saves from before manual tribute.
+		}
+		if g.Phase == "return" || g.Phase == "tribute" {
 			tributes[i].Returned = nil
 		}
 	}
@@ -215,7 +220,7 @@ func snapshot(id string, r *room, uid string) map[string]any {
 		}
 		action = map[string]any{"id": a.ID, "kind": a.Kind, "seat": a.Seat, "name": a.Name, "eligible": eligible, "votes": a.Votes, "mine": a.Applicant == uid, "expires": a.Created.Add(5 * time.Minute).UnixMilli()}
 	}
-	return map[string]any{"roomId": id, "mySeat": mine, "phase": g.Phase, "seats": seats, "hand": hand, "levels": g.Levels, "level": g.Level, "playingTeam": g.PlayingTeam, "round": g.Round, "turn": g.Turn, "lastSeat": g.LastSeat, "last": g.Last, "moves": g.Moves, "previous": g.Previous, "finish": g.Finish, "tributes": tributes, "returned": returned, "result": g.Result, "notice": g.Notice, "version": g.Version, "action": action, "recordEnabled": g.RecordEnabled, "record": recordCounts(g)}
+	return map[string]any{"roomId": id, "mySeat": mine, "phase": g.Phase, "seats": seats, "hand": hand, "levels": g.Levels, "level": g.Level, "playingTeam": g.PlayingTeam, "round": g.Round, "turn": g.Turn, "lastSeat": g.LastSeat, "last": g.Last, "moves": g.Moves, "previous": g.Previous, "finish": g.Finish, "tributes": tributes, "returned": returned, "result": g.Result, "notice": g.Notice, "version": g.Version, "action": action, "exchangeLog": append([]string{}, g.ExchangeLog...), "exchangeReason": g.ExchangeReason, "recordEnabled": g.RecordEnabled, "record": recordCounts(g)}
 }
 func (m *Manager) broadcast(id string, r *room) {
 	m.scheduleBot(id, r)
@@ -430,13 +435,16 @@ func (m *Manager) apply(r *room, c transport.Client, typ string, raw json.RawMes
 			g.Version = version
 		}
 		return g.Deal()
-	case "game.play", "game.return":
+	case "game.play", "game.return", "game.tribute":
 		var p struct {
 			IDs     []int  `json:"cardIds"`
 			Pattern string `json:"pattern"`
 		}
 		if err := decode(raw, &p); err != nil {
 			return err
+		}
+		if typ == "game.tribute" {
+			return g.GiveTribute(seat, p.IDs)
 		}
 		if typ == "game.return" {
 			return g.Return(seat, p.IDs)

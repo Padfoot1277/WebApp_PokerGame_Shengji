@@ -13,9 +13,44 @@ function load(source, extra = {}) {
   return context;
 }
 const table = load(readFileSync(new URL("../src/guandan/table.ts", import.meta.url), "utf8")).exports;
+const types = load(readFileSync(new URL("../src/guandan/types.ts", import.meta.url), "utf8")).exports;
+const layout = load(readFileSync(new URL("../src/guandan/hand-layout.ts", import.meta.url), "utf8"), { require: () => types }).exports;
 function move(ranks, kind, rank) {
   return { pass: false, cards: ranks.map((rank, id) => ({ id, rank, suit: id % 2 ? "H" : "S" })), pattern: { kind, rank } };
 }
+
+test("hand layout cycles through compact, rank rows and suit rows without changing cards", () => {
+  const cards = [
+    {id:0,suit:"S",rank:3},{id:1,suit:"H",rank:3},
+    {id:2,suit:"D",rank:2},{id:3,suit:"SJ",rank:15},
+    {id:4,suit:"BJ",rank:16},{id:5,suit:"S",rank:14},
+  ];
+  const before = JSON.stringify(cards);
+  let mode = "compact";
+  assert.deepEqual(Array.from(layout.handRows(cards, mode, 3)[0].cards, c=>c.id), [0,1,2,3,4,5]);
+  mode = layout.nextHandLayout(mode);
+  const ranks = layout.handRows(cards, mode, 3);
+  assert.deepEqual(Array.from(ranks, row=>row.key), ["special","rank-14","rank-2"]);
+  assert.deepEqual(Array.from(ranks[0].cards, c=>c.rank), [16,15,3,3]);
+  assert.deepEqual(Array.from(ranks.flatMap(row=>row.cards), c=>c.id).sort(), [0,1,2,3,4,5]);
+  mode = layout.nextHandLayout(mode);
+  const suits = layout.handRows(cards, mode, 3);
+  assert.deepEqual(Array.from(suits, row=>row.key), ["special","S","D"]);
+  assert.deepEqual(Array.from(suits[0].cards, c=>c.rank), [16,15,3,3]);
+  assert.deepEqual(Array.from(suits.flatMap(row=>row.cards), c=>c.id).sort(), [0,1,2,3,4,5]);
+  assert.equal(layout.nextHandLayout(mode), "compact");
+  assert.equal(JSON.stringify(cards), before);
+});
+
+test("only an authoritative own pass clears selection; later snapshots do not clear preselection", () => {
+  const before = {roomId:"r",round:1,mySeat:0,turn:0,moves:[null,null,null,null]};
+  const after = {...before,turn:1,moves:[{pass:true,cards:[]},null,null,null]};
+  assert.equal(table.passedOwnTurn(before,after),true);
+  assert.equal(table.passedOwnTurn(before,{...after,turn:0}),false);
+  assert.equal(table.passedOwnTurn(before,{...after,moves:before.moves}),false);
+  assert.equal(table.passedOwnTurn(after,{...after,turn:2}),false);
+  assert.equal(table.passedOwnTurn(before,{...after,roomId:"other"}),false);
+});
 
 test("played cards group equal ranks, put the triple first and respect low A runs", () => {
   for (const [input, expected] of [

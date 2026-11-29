@@ -222,6 +222,7 @@ func TestTributesAndSimultaneousReturns(t *testing.T) {
 	g.Hands[1] = []Card{{10, "S", 14}, {11, "D", 3}}
 	g.Hands[3] = []Card{{30, "C", 13}, {31, "H", 2}}
 	g.setupTribute()
+	submitAllTributes(t, &g)
 	if g.Phase != "return" || g.Tributes[0].To != 0 || g.Tributes[0].Card.Rank != 14 || g.Tributes[1].Card.Rank != 13 || g.Turn != 1 {
 		t.Fatalf("tributes %+v", g.Tributes)
 	}
@@ -242,6 +243,7 @@ func TestTributesAndSimultaneousReturns(t *testing.T) {
 	g.Hands[1][1].Rank = 14
 	g.Hands[3][1].Rank = 14
 	g.setupTribute()
+	submitAllTributes(t, &g)
 	for _, tr := range g.Tributes {
 		if tr.To != (tr.From+3)%4 {
 			t.Fatal("equal tribute direction")
@@ -253,6 +255,7 @@ func TestTributesAndSimultaneousReturns(t *testing.T) {
 	g.Hands[1][0] = Card{10, "BJ", 16}
 	g.Hands[3][0] = Card{30, "BJ", 16}
 	g.setupTribute()
+	submitAllTributes(t, &g)
 	if len(g.Tributes) != 0 || g.Turn != 0 || g.Phase != "play" {
 		t.Fatal("split kings anti-tribute")
 	}
@@ -261,6 +264,7 @@ func TestTributesAndSimultaneousReturns(t *testing.T) {
 	g.LastFinish = []int{0, 1, 2, 3}
 	g.Hands[3] = []Card{{30, "H", 2}, {31, "S", 14}}
 	g.setupTribute()
+	submitAllTributes(t, &g)
 	if g.Tributes[0].Card.ID != 31 {
 		t.Fatal("wildcard was tributed")
 	}
@@ -282,6 +286,7 @@ func TestDealAndTwoRoundLifecycle(t *testing.T) {
 		if len(seen) != 108 {
 			t.Fatal("missing dealt cards")
 		}
+		submitAllTributes(t, &g)
 		if g.Phase == "return" {
 			for _, tr := range append([]Tribute{}, g.Tributes...) {
 				min := g.Hands[tr.To][0]

@@ -5,6 +5,8 @@ export function turnSignal(view: View | null): string {
   if (!view || view.mySeat < 0) return "";
   const action =
     (view.phase === "play" && view.turn === view.mySeat) ||
+    (view.phase === "tribute" &&
+      view.tributes.some((t) => t.from === view.mySeat && !t.submitted)) ||
     (view.phase === "return" &&
       view.tributes.some((t, i) => t.to === view.mySeat && !view.returned[i]));
   return action

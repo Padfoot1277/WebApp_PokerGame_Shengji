@@ -25,12 +25,15 @@ export interface Seat {
   place: number;
 }
 export interface Tribute {
+  submitted?: boolean;
   from: number;
   to: number;
   card: Card;
   returned?: Card;
 }
 export interface View {
+  exchangeLog?: string[];
+  exchangeReason?: string;
   recordEnabled: boolean;
   record: number[] | null;
   isHost?: boolean;
@@ -47,7 +50,7 @@ export interface View {
   } | null;
   roomId: string;
   mySeat: number;
-  phase: "lobby" | "return" | "play" | "settle" | "over";
+  phase: "lobby" | "tribute" | "return" | "play" | "settle" | "over";
   seats: Seat[];
   hand: Card[];
   levels: number[];

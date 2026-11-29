@@ -10,7 +10,13 @@ import RoomLobby from "../components/RoomLobby.vue";
 import Record from "../components/Record.vue";
 import SeatIdentity from "../components/SeatIdentity.vue";
 import FloatingFeedback from "../components/FloatingFeedback.vue";
-import { tableMoves } from "../guandan/table";
+import { tableMoves, passedOwnTurn } from "../guandan/table";
+import {
+  handRows,
+  handLayoutNames,
+  nextHandLayout,
+  type HandLayout,
+} from "../guandan/hand-layout";
 import GameRules from "../components/GameRules.vue";
 import {
   redirectedRoom,
@@ -24,7 +30,14 @@ import { rankName, type Message, type View } from "../guandan/types";
 const view = ref<View | null>(null);
 const error = ref("");
 const selected = ref<number[]>([]);
-const history = ref(false);
+const handLayout = ref<HandLayout>("compact");
+const rows = computed(() =>
+  handRows(view.value?.hand ?? [], handLayout.value, view.value?.level ?? 2),
+);
+function cycleHandLayout() {
+  gesture.cancel();
+  handLayout.value = nextHandLayout(handLayout.value);
+}
 const logs = ref<string[]>([]);
 const optionsOpen = ref(false);
 const connection = createConnection(receive);
@@ -47,6 +60,11 @@ const myTurn = computed(
     view.value.turn === mySeat.value &&
     mySeat.value >= 0,
 );
+const mustTribute = computed(
+  () =>
+    view.value?.phase === "tribute" &&
+    view.value.tributes.some((t) => t.from === mySeat.value && !t.submitted),
+);
 const mustReturn = computed(
   () =>
     view.value?.phase === "return" &&
@@ -58,10 +76,9 @@ const canSelect = computed(
   () =>
     mySeat.value >= 0 &&
     status.value === "open" &&
-    !history.value &&
-    (view.value?.phase === "play" || mustReturn.value),
+    (view.value?.phase === "play" || mustReturn.value || mustTribute.value),
 );
-const displayedMoves = computed(() => tableMoves(view.value, history.value));
+const displayedMoves = computed(() => tableMoves(view.value, false));
 const patternNames: Record<string, string> = {
   single: "单张",
   pair: "对子",
@@ -80,7 +97,13 @@ const seatTags = computed(() =>
     const tags: { key: string; text: string; label: string; tone?: string }[] =
       [];
     if (!v) return tags;
-    if (!history.value && v.phase === "play" && v.turn === index)
+    if (
+      (v.phase === "play" && v.turn === index) ||
+      (v.phase === "tribute" &&
+        v.tributes.some((t) => t.from === index && !t.submitted)) ||
+      (v.phase === "return" &&
+        v.tributes.some((t, i) => t.to === index && !v.returned[i]))
+    )
       tags.push({ key: "turn", text: "⏳", label: "轮到", tone: "turn" });
     const pattern = displayedMoves.value?.[index]?.pattern;
     if (pattern && !displayedMoves.value?.[index]?.pass) {
@@ -104,6 +127,15 @@ const guide = computed(() => {
   const v = view.value;
   if (!v) return "";
   if (v.phase === "lobby") return "对家同队，四人入座并准备后即可开始。";
+  if (v.phase === "tribute")
+    return mustTribute.value
+      ? "请选一张最大的非逢人配牌，点击确认进贡。"
+      : "等待" +
+          v.tributes
+            .filter((t) => !t.submitted)
+            .map((t) => player(t.from))
+            .join("、") +
+          "确认进贡；全部确认后交付贡牌。";
   if (v.phase === "return")
     return mustReturn.value
       ? "请选一张点数不超过10的牌还贡；没有时还最小点数牌。"
@@ -148,15 +180,23 @@ function receive(message: Message) {
     if (
       !old ||
       old.round !== message.state.round ||
-      old.phase !== message.state.phase
+      old.phase !== message.state.phase ||
+      passedOwnTurn(old, message.state) ||
+      (message.state.phase === "tribute" &&
+        message.state.tributes.some(
+          (t) => t.from === message.state.mySeat && t.submitted,
+        ))
     ) {
       selected.value = [];
-      history.value = false;
     } else
       selected.value = selected.value.filter((id) =>
         message.state.hand.some((c) => c.id === id),
       );
-    if (message.state.notice && message.state.notice !== old?.notice)
+    if (
+      message.state.notice &&
+      message.state.notice !== old?.notice &&
+      !message.state.exchangeLog?.includes(message.state.notice)
+    )
       logs.value = [...logs.value, message.state.notice].slice(-50);
   } else if (message.type === "ack") {
     if (!message.ok) error.value = message.message;
@@ -192,15 +232,15 @@ function toggle(id: number) {
   if (!canSelect.value || pending.value) return;
   selected.value = selected.value.includes(id)
     ? selected.value.filter((n) => n !== id)
-    : mustReturn.value
+    : mustReturn.value || mustTribute.value
       ? [id]
       : [...selected.value, id];
 }
 const gesture = createSelectionGesture({
   enabled: () => canSelect.value && !pending.value && status.value === "open",
-  single: () => mustReturn.value,
+  single: () => mustReturn.value || mustTribute.value,
   selected: () => selected.value,
-  cards: () => view.value?.hand.map((c) => c.id) ?? [],
+  cards: () => rows.value.flatMap((row) => row.cards.map((c) => c.id)),
   update: (ids) => {
     selected.value = ids.filter((id) =>
       view.value?.hand.some((c) => c.id === id),
@@ -224,10 +264,6 @@ watch(
 );
 watch(pending, (value) => {
   if (value) gesture.reset();
-});
-watch(history, () => {
-  gesture.reset();
-  selected.value = [];
 });
 watch(
   () => view.value?.phase,
@@ -329,6 +365,12 @@ onUnmounted(() => connection.close());
           逢人配</span
         >
       </section>
+      <p
+        v-if="view.phase === 'play' && view.exchangeLog?.length"
+        class="panel exchange-complete"
+      >
+        本局开始：{{ view.exchangeLog[view.exchangeLog.length - 1] }}
+      </p>
       <section
         v-if="view.phase === 'settle' || view.phase === 'over'"
         class="panel settlement"
@@ -386,9 +428,9 @@ onUnmounted(() => connection.close());
         >
       </div>
       <div
-        v-if="view.phase === 'play' || view.phase === 'return'"
+        v-if="['play', 'tribute', 'return'].includes(view.phase)"
         class="turn-guide"
-        :class="{ mine: myTurn || mustReturn }"
+        :class="{ mine: myTurn || mustReturn || mustTribute }"
         aria-live="polite"
       >
         {{ guide }}
@@ -397,33 +439,20 @@ onUnmounted(() => connection.close());
         v-if="view.phase !== 'lobby'"
         class="play-workspace"
         :class="{
-          'has-hand': view.phase === 'play' || view.phase === 'return',
+          'has-hand': ['play', 'tribute', 'return'].includes(view.phase),
         }"
       >
         <section class="panel table-dock">
-          <div class="table-heading">
-            <strong>{{ history ? "上一墩" : "牌桌" }}</strong
-            ><label
-              ><input
-                v-model="history"
-                type="checkbox"
-                :disabled="!view.previous.some(Boolean)"
-              />查看上一墩</label
-            >
-          </div>
-          <p v-if="history" class="history-note">
-            回放中，返回当前牌桌后可继续出牌。
-          </p>
+          <div class="table-heading"><strong>牌桌</strong></div>
           <div class="table">
             <article
               v-for="index in order"
               :key="index"
               class="seat"
               :class="{
-                active:
-                  !history && view.phase === 'play' && view.turn === index,
+                active: view.phase === 'play' && view.turn === index,
                 mine: index === mySeat,
-                biggest: !history && !!view.last && view.lastSeat === index,
+                biggest: !!view.last && view.lastSeat === index,
               }"
             >
               <header>
@@ -449,7 +478,7 @@ onUnmounted(() => connection.close());
               ></template>
               <p v-else class="empty-move">
                 {{
-                  !history && view.phase === "play" && view.turn === index
+                  view.phase === "play" && view.turn === index
                     ? view.last
                       ? "等待出牌"
                       : "领出"
@@ -460,54 +489,97 @@ onUnmounted(() => connection.close());
           </div>
         </section>
         <div
-          v-if="view.phase === 'play' || view.phase === 'return'"
+          v-if="['play', 'tribute', 'return'].includes(view.phase)"
           class="hand-workspace"
         >
-          <section v-if="view.phase === 'return'" class="panel tribute-panel">
-            <h3>进贡与还贡</h3>
+          <section
+            v-if="view.phase === 'tribute' || view.phase === 'return'"
+            class="panel tribute-panel"
+          >
+            <h3>{{ view.phase === "tribute" ? "进贡" : "还贡" }}</h3>
+            <p>{{ view.exchangeReason }}</p>
             <p v-for="(tribute, index) in view.tributes" :key="tribute.from">
-              {{ view.seats[tribute.from]?.name }} →
-              {{ view.seats[tribute.to]?.name }}：<GuandanCard
-                :card="tribute.card"
-                :level="view.level"
-                readonly
-              />
-              {{ view.returned[index] ? "已还牌" : "待还牌" }}
+              <template v-if="view.phase === 'tribute'">
+                {{ player(tribute.from) }}：{{
+                  tribute.submitted
+                    ? "已确认进贡，等待其余玩家"
+                    : "待选取最大的非逢人配牌"
+                }}
+                <span v-if="tribute.to >= 0"> → {{ player(tribute.to) }}</span>
+              </template>
+              <template v-else>
+                {{ player(tribute.from) }} →
+                {{ player(tribute.to) }}：<GuandanCard
+                  :card="tribute.card"
+                  :level="view.level"
+                  readonly
+                />
+                {{ view.returned[index] ? "已确认还贡" : "等待还贡" }}
+              </template>
+            </p>
+            <p class="muted">
+              {{
+                view.phase === "tribute"
+                  ? "请在手牌中点选一张，再点击“确认进贡”；逢人配不能进贡，选择较小的牌会报错。双贡全部确认后一起交付，较大的交给头游；同点数各交给自己的上家。"
+                  : "收贡者需各还一张自然点数不超过10的牌；全手均大于10时还最小牌。双贡还牌在双方都确认后一起交换。"
+              }}
             </p>
           </section>
           <section v-if="mySeat >= 0" class="panel hand-panel">
-            <h3>我的手牌</h3>
+            <header class="hand-heading">
+              <h3>我的手牌</h3>
+              <button
+                class="secondary layout-switch"
+                :aria-label="`手牌排列：${handLayoutNames[handLayout]}；点击切换为${handLayoutNames[nextHandLayout(handLayout)]}`"
+                @click="cycleHandLayout"
+              >
+                ↻ {{ handLayoutNames[handLayout] }}
+              </button>
+            </header>
             <p v-if="!view.hand.length" class="muted">已出完，等待本局结束。</p>
             <div
+              v-if="view.hand.length"
               class="hand-cards"
+              :class="{ grouped: handLayout !== 'compact' }"
               @pointerdown="pointerDown"
               @pointermove="gesture.move"
               @pointerup="gesture.up"
               @pointercancel="gesture.cancel"
               @lostpointercapture="gesture.cancel"
             >
-              <GuandanCard
-                v-for="card in view.hand"
-                :key="card.id"
-                :card="card"
-                :level="view.level"
-                :selected="selected.includes(card.id)"
-                :disabled="!canSelect || pending"
-                pointer-selection
-                @toggle="toggle"
-              />
+              <div v-for="row in rows" :key="row.key" class="hand-row">
+                <div class="card-line">
+                  <GuandanCard
+                    v-for="card in row.cards"
+                    :key="card.id"
+                    :card="card"
+                    :level="view.level"
+                    :selected="selected.includes(card.id)"
+                    :disabled="!canSelect || pending"
+                    pointer-selection
+                    @toggle="toggle"
+                  />
+                </div>
+              </div>
             </div>
             <div class="actions hand-actions">
               <button
-                v-if="mustReturn"
-                :disabled="!usable || selected.length !== 1 || history"
+                v-if="mustTribute"
+                :disabled="!usable || selected.length !== 1"
+                @click="send('game.tribute', { cardIds: selected })"
+              >
+                确认进贡
+              </button>
+              <button
+                v-else-if="mustReturn"
+                :disabled="!usable || selected.length !== 1"
                 @click="send('game.return', { cardIds: selected })"
               >
                 确认还贡
               </button>
-              <template v-else
+              <template v-else-if="view.phase === 'play'"
                 ><button
-                  :disabled="!usable || !myTurn || !selected.length || history"
+                  :disabled="!usable || !myTurn || !selected.length"
                   @click="
                     send('game.play', {
                       cardIds: selected,
@@ -517,7 +589,7 @@ onUnmounted(() => connection.close());
                   出牌</button
                 ><button
                   class="secondary"
-                  :disabled="!usable || !myTurn || !view.last || history"
+                  :disabled="!usable || !myTurn || !view.last"
                   @click="send('game.pass')"
                 >
                   过
@@ -547,8 +619,18 @@ onUnmounted(() => connection.close());
           v-if="view.recordEnabled && view.record"
           :guandan="view.record"
         />
+        <h4 v-if="view.exchangeLog?.length">本局进贡与还贡</h4>
+        <p
+          v-for="(event, index) in view.exchangeLog ?? []"
+          :key="`exchange-${index}`"
+        >
+          {{ event }}
+        </p>
+        <h4 v-if="view.exchangeLog?.length && logs.length">其他对局消息</h4>
         <p v-for="(log, index) in logs.slice(-12)" :key="index">{{ log }}</p>
-        <p v-if="!logs.length" class="muted">暂无对局记录</p>
+        <p v-if="!logs.length && !view.exchangeLog?.length" class="muted">
+          暂无对局记录
+        </p>
       </details>
       <GameRules game="guandan" />
     </template>
@@ -721,12 +803,36 @@ label {
   color: var(--text-muted);
   font-size: 13px;
 }
-.hand-cards {
+.hand-heading {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hand-heading h3 {
+  margin: 0;
+}
+.layout-switch {
+  font-size: 12px;
+  min-height: 32px;
+  padding: 6px 8px;
+}
+.hand-cards {
   padding: 8px 0;
   touch-action: pan-y;
   user-select: none;
+}
+.hand-cards.grouped {
+  display: grid;
+  gap: 6px;
+}
+.hand-row {
+  min-width: 0;
+}
+.card-line {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 .hand-actions {
   margin-top: 8px;
@@ -735,12 +841,7 @@ label {
   background: #edf7ef;
   border-color: #a9c9ad;
 }
-.history-note {
-  background: #e5eff3;
-  padding: 8px;
-  margin-bottom: 8px;
-  font-size: 13px;
-}
+
 .records {
   font-size: 13px;
   line-height: 1.7;

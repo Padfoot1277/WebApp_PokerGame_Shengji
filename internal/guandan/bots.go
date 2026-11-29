@@ -36,6 +36,14 @@ func (r *room) botNeeded() bool {
 	if g.Phase == "play" {
 		return g.Turn >= 0 && g.Seats[g.Turn].IsBot
 	}
+	if g.Phase == "tribute" {
+		for _, t := range g.Tributes {
+			if !t.Submitted && g.Seats[t.From].IsBot {
+				return true
+			}
+		}
+		return false
+	}
 	if g.Phase == "return" {
 		for _, t := range g.Tributes {
 			if t.Returned == nil && g.Seats[t.To].IsBot {
@@ -84,6 +92,12 @@ func (r *room) botStep() error {
 			g.RecordEnabled = record
 		}
 		return g.Deal()
+	case "tribute":
+		for _, t := range g.Tributes {
+			if !t.Submitted && g.Seats[t.From].IsBot {
+				return g.GiveTribute(t.From, []int{g.largestTribute(t.From).ID})
+			}
+		}
 	case "return":
 		for _, t := range g.Tributes {
 			if t.Returned == nil && g.Seats[t.To].IsBot {
