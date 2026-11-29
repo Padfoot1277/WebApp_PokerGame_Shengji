@@ -29,13 +29,16 @@ import {
   type RoomEntry,
 } from "../services/room-entry";
 import { seatOffsets } from "../utils/table";
-import { rankName, type Message, type View } from "../guandan/types";
+import { rankName, type Card, type Message, type View } from "../guandan/types";
 
 const view = ref<View | null>(null);
 const error = ref("");
 const selected = ref<number[]>([]);
 const returnDialog = ref<HTMLDialogElement | null>(null);
 const returnNotice = ref("");
+const returnReceipts = ref<{ from: string; to: string; card: Card }[]>([]);
+const returnLeader = ref("");
+const returnLevel = ref(2);
 watch(
   returnNotice,
   (notice) => {
@@ -198,6 +201,19 @@ function receive(message: Message) {
     view.value = message.state;
     const returned = completedReturnNotice(old, message.state);
     if (returned) {
+      returnReceipts.value = message.state.tributes.flatMap((tribute) =>
+        tribute.returned
+          ? [
+              {
+                from: player(tribute.to),
+                to: player(tribute.from),
+                card: tribute.returned,
+              },
+            ]
+          : [],
+      );
+      returnLeader.value = player(message.state.turn);
+      returnLevel.value = message.state.level;
       returnNotice.value = returned;
     } else if (
       old?.roomId !== message.state.roomId ||
@@ -327,8 +343,29 @@ onUnmounted(() => connection.close());
       aria-describedby="return-dialog-message"
       @close="returnNotice = ''"
     >
-      <h3 id="return-dialog-title">还贡完成</h3>
-      <p id="return-dialog-message">{{ returnNotice }}</p>
+      <header class="return-heading">
+        <span class="return-check" aria-hidden="true">✓</span>
+        <h3 id="return-dialog-title">还贡完成</h3>
+      </header>
+      <div id="return-dialog-message" class="return-message">
+        <div v-if="returnReceipts.length" class="return-receipts">
+          <div
+            v-for="(receipt, index) in returnReceipts"
+            :key="index"
+            class="return-receipt"
+          >
+            <div class="receipt-names">
+              <span class="receipt-sender">{{ receipt.from }} 还给</span>
+              <strong>{{ receipt.to }}</strong>
+            </div>
+            <GuandanCard :card="receipt.card" :level="returnLevel" readonly />
+          </div>
+        </div>
+        <p v-else>{{ returnNotice }}</p>
+        <p v-if="returnReceipts.length" class="return-leader">
+          {{ returnLeader }} 先出牌
+        </p>
+      </div>
       <form method="dialog"><button autofocus>知道了</button></form>
     </dialog>
     <div v-if="view" class="connection-banner">
@@ -650,31 +687,94 @@ onUnmounted(() => connection.close());
 </template>
 <style scoped>
 .return-dialog {
-  width: min(360px, calc(100vw - 32px));
+  width: min(380px, calc(100vw - 32px));
   max-height: calc(100dvh - 48px);
   overflow: auto;
   box-sizing: border-box;
-  border: 1px solid #c3cec6;
-  border-radius: 16px;
-  padding: 20px;
+  border: 1px solid #dce5dc;
+  border-radius: 20px;
+  padding: 24px;
   color: var(--text-main);
   background: #fff;
-  box-shadow: 0 12px 40px #0003;
+  box-shadow: 0 20px 64px #142c2333;
 }
 .return-dialog::backdrop {
-  background: #0006;
+  background: #142c2366;
+  backdrop-filter: blur(3px);
+}
+.return-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+.return-check {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #e8f3ec;
+  color: #23785f;
+  font-size: 20px;
+  font-weight: 700;
 }
 .return-dialog h3 {
-  margin: 0 0 12px;
+  margin: 0;
+  font-size: 19px;
 }
-.return-dialog p {
+.return-message {
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
-.return-dialog form {
+.return-receipts {
+  display: grid;
+  gap: 10px;
+}
+.return-receipt {
   display: flex;
-  justify-content: flex-end;
-  margin-top: 16px;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid #e0e8e1;
+  border-radius: 12px;
+  background: #f5f8f4;
+}
+.receipt-names {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.receipt-sender {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.receipt-names strong {
+  font-size: 16px;
+}
+.return-receipt :deep(.gd-card) {
+  flex-shrink: 0;
+  margin: 0;
+  min-width: 48px;
+  height: 48px;
+}
+.return-receipt :deep(.rank) {
+  font-size: 20px;
+}
+.return-leader {
+  margin: 14px 0 0;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.return-dialog form {
+  margin-top: 20px;
+}
+.return-dialog form button {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 10px;
 }
 .connection-banner,
 .table-heading,
