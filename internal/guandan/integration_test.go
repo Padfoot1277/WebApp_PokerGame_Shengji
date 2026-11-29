@@ -24,6 +24,50 @@ func readMessage(t *testing.T, c *websocket.Conn, typ string) map[string]json.Ra
 		}
 	}
 }
+
+func TestBotSchedulerOverWebSocket(t *testing.T) {
+	t.Setenv("DATA_DIR", t.TempDir())
+	manager := NewManager()
+	hub := ws.NewHub()
+	go hub.Run()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { ws.ServeWS(hub, manager, w, r) }))
+	defer server.Close()
+	c, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+"/ws/guandan?room=botwire&name=human", nil)
+	must(t, err)
+	defer c.Close()
+	readMessage(t, c, "hello")
+	readMessage(t, c, "snapshot")
+	wireCommand(t, c, "room.sit", "sit", map[string]int{"seat": 0})
+	wireCommand(t, c, "room.add_bot", "bot", map[string]any{})
+	wireCommand(t, c, "room.set_record", "record", map[string]bool{"recordEnabled": true})
+	// A fixed small position exercises the actual delayed scheduler and public
+	// record payload without adding another full random game to the eval budget.
+	manager.mu.Lock()
+	r := manager.rooms["botwire"]
+	r.Game.Phase = "play"
+	r.Game.Turn = 1
+	r.Game.Hands[0] = []Card{{1, "S", 3}}
+	r.Game.Hands[1] = []Card{{2, "S", 4}, {3, "S", 5}}
+	r.Game.Hands[2] = []Card{{4, "S", 10}}
+	r.Game.Hands[3] = []Card{{5, "S", 11}}
+	manager.broadcast("botwire", r)
+	manager.mu.Unlock()
+	for {
+		snap := readMessage(t, c, "snapshot")
+		var v struct {
+			Last   *Move  `json:"last"`
+			Record []int  `json:"record"`
+			Hand   []Card `json:"hand"`
+		}
+		must(t, json.Unmarshal(snap["state"], &v))
+		if v.Last != nil {
+			if v.Last.Cards[0].Rank != 4 || len(v.Hand) != 1 || v.Record[2] != 7 {
+				t.Fatal("bad bot move/record", v)
+			}
+			break
+		}
+	}
+}
 func wireCommand(t *testing.T, c *websocket.Conn, typ, id string, payload any) map[string]json.RawMessage {
 	t.Helper()
 	must(t, c.WriteJSON(map[string]any{"type": typ, "reqId": id, "payload": payload}))

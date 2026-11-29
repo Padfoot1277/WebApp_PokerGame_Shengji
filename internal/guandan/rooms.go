@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -26,6 +27,7 @@ type savedRoom struct {
 	Action   *roomAction          `json:"action,omitempty"`
 }
 type room struct {
+	botScheduled bool
 	savedRoom
 	clients map[string]transport.Client
 }
@@ -191,7 +193,7 @@ func snapshot(id string, r *room, uid string) map[string]any {
 				place = j + 1
 			}
 		}
-		seats[i] = map[string]any{"name": s.Name, "occupied": s.UID != "", "ready": s.Ready, "online": r.clients[s.UID] != nil, "count": len(g.Hands[i]), "place": place}
+		seats[i] = map[string]any{"name": s.Name, "occupied": s.UID != "", "ready": s.Ready, "online": s.IsBot || r.clients[s.UID] != nil, "isBot": s.IsBot, "count": len(g.Hands[i]), "place": place}
 	}
 	hand := []Card{}
 	if mine >= 0 {
@@ -213,9 +215,10 @@ func snapshot(id string, r *room, uid string) map[string]any {
 		}
 		action = map[string]any{"id": a.ID, "kind": a.Kind, "seat": a.Seat, "name": a.Name, "eligible": eligible, "votes": a.Votes, "mine": a.Applicant == uid, "expires": a.Created.Add(5 * time.Minute).UnixMilli()}
 	}
-	return map[string]any{"roomId": id, "mySeat": mine, "phase": g.Phase, "seats": seats, "hand": hand, "levels": g.Levels, "level": g.Level, "playingTeam": g.PlayingTeam, "round": g.Round, "turn": g.Turn, "lastSeat": g.LastSeat, "last": g.Last, "moves": g.Moves, "previous": g.Previous, "finish": g.Finish, "tributes": tributes, "returned": returned, "result": g.Result, "notice": g.Notice, "version": g.Version, "action": action}
+	return map[string]any{"roomId": id, "mySeat": mine, "phase": g.Phase, "seats": seats, "hand": hand, "levels": g.Levels, "level": g.Level, "playingTeam": g.PlayingTeam, "round": g.Round, "turn": g.Turn, "lastSeat": g.LastSeat, "last": g.Last, "moves": g.Moves, "previous": g.Previous, "finish": g.Finish, "tributes": tributes, "returned": returned, "result": g.Result, "notice": g.Notice, "version": g.Version, "action": action, "recordEnabled": g.RecordEnabled, "record": recordCounts(g)}
 }
 func (m *Manager) broadcast(id string, r *room) {
+	m.scheduleBot(id, r)
 	for uid, c := range r.clients {
 		_ = c.SendJSON(map[string]any{"type": "snapshot", "state": snapshot(id, r, uid)})
 	}
@@ -301,12 +304,62 @@ func (m *Manager) apply(r *room, c transport.Client, typ string, raw json.RawMes
 	seat := g.SeatOf(c.UID())
 	between := g.Phase == "lobby" || g.Phase == "settle" || g.Phase == "over"
 	switch typ {
+	case "room.set_record":
+		if g.Phase != "lobby" {
+			return errors.New("只能在准备阶段设置")
+		}
+		var p struct {
+			Enabled *bool `json:"recordEnabled"`
+		}
+		if decode(raw, &p) != nil || p.Enabled == nil {
+			return errors.New("设置格式错误")
+		}
+		g.RecordEnabled = *p.Enabled
+		for i := range g.Seats {
+			g.Seats[i].Ready = g.Seats[i].IsBot
+		}
+		return nil
+	case "room.add_bot", "room.remove_bot":
+		if g.Phase != "lobby" {
+			return errors.New("只能在准备阶段增减机器人")
+		}
+		if typ == "room.add_bot" {
+			order := 0
+			empty := -1
+			for i, s := range g.Seats {
+				if s.UID == "" && empty < 0 {
+					empty = i
+				}
+				if s.BotOrder > order {
+					order = s.BotOrder
+				}
+			}
+			if empty < 0 {
+				return errors.New("没有空座位")
+			}
+			g.Seats[empty] = Seat{UID: fmt.Sprintf("guandan-bot:%d:%d", empty, order+1), Name: fmt.Sprintf("机器人%d", order+1), IsBot: true, BotOrder: order + 1, Ready: true}
+		} else {
+			target := -1
+			for i, s := range g.Seats {
+				if s.IsBot && (target < 0 || s.BotOrder > g.Seats[target].BotOrder) {
+					target = i
+				}
+			}
+			if target < 0 {
+				return errors.New("没有机器人")
+			}
+			g.Seats[target] = Seat{}
+		}
+		r.cancelAction("座位已变化，待确认申请已取消")
+		return nil
 	case "room.reset_lobby":
 		if g.Phase != "lobby" {
 			return errors.New("只能在准备阶段切换玩法")
 		}
 		g.Seats = [4]Seat{}
 		g.Hands = [4][]Card{}
+		g.RecordEnabled = false
+		g.Played = nil
 		return nil
 	case "room.request_replace", "room.request_reset", "room.approve", "room.cancel":
 		return m.roomAction(r, c, typ, raw)
@@ -363,14 +416,16 @@ func (m *Manager) apply(r *room, c transport.Client, typ string, raw json.RawMes
 			return errors.New("当前不能开局")
 		}
 		for _, s := range g.Seats {
-			if s.UID == "" || !s.Ready || r.clients[s.UID] == nil {
+			if s.UID == "" || !s.Ready || (!s.IsBot && r.clients[s.UID] == nil) {
 				return errors.New("需要四人在线并全部准备")
 			}
 		}
 		if g.Phase == "over" {
 			seats := g.Seats
 			version := g.Version
+			record := g.RecordEnabled
 			*g = NewGame()
+			g.RecordEnabled = record
 			g.Seats = seats
 			g.Version = version
 		}

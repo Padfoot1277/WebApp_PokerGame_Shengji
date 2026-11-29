@@ -280,22 +280,12 @@ func (m *Manager) message(c transport.Client, typ string, raw json.RawMessage, i
 			return
 		}
 		if config.Record != nil {
-			if t.Game == "guandan" {
-				t.mu.Unlock()
-				ack(c, id, false, "掼蛋记牌器尚未实现")
-				return
-			}
 			t.mu.Unlock()
 			m.backends[p.game].OnMessage(p, "room.set_record", raw, id)
 			return
 		}
 		t.mu.Unlock()
 		ack(c, id, true, "")
-		return
-	}
-	if settings && t.Game == "guandan" {
-		t.mu.Unlock()
-		ack(c, id, false, "掼蛋机器人尚未实现")
 		return
 	}
 	if typ == "room.ready" || typ == "game.ready" {
@@ -363,7 +353,7 @@ func (p *proxy) SendJSON(value any) error {
 			p.table.ready = false
 			if seats, ok := state["seats"].([]any); ok {
 				for _, seat := range seats {
-					if s, ok := seat.(map[string]any); ok && s["ready"] == true {
+					if s, ok := seat.(map[string]any); ok && s["ready"] == true && s["isBot"] != true {
 						p.table.ready = true
 					}
 				}

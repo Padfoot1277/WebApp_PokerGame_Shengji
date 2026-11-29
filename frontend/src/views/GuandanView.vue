@@ -7,6 +7,7 @@ import { useTurnReminder } from "../guandan/reminder";
 import RoomActions from "../guandan/RoomActions.vue";
 import ConnectionPanel from "../components/ConnectionPanel.vue";
 import RoomLobby from "../components/RoomLobby.vue";
+import Record from "../components/Record.vue";
 import GameRules from "../components/GameRules.vue";
 import {
   redirectedRoom,
@@ -342,7 +343,7 @@ onUnmounted(() => connection.close());
         :my-seat="mySeat"
         :is-host="!!view.isHost"
         :host-name="view.hostName"
-        :record-enabled="false"
+        :record-enabled="view.recordEnabled"
         :enabled="usable"
         @action="lobbyAction"
       />
@@ -554,7 +555,17 @@ onUnmounted(() => connection.close());
         </div>
       </div>
       <details class="panel records">
-        <summary>对局记录</summary>
+        <summary>
+          {{
+            view.recordEnabled && view.phase !== "lobby"
+              ? "记牌器与对局记录"
+              : "对局记录"
+          }}
+        </summary>
+        <Record
+          v-if="view.recordEnabled && view.record"
+          :guandan="view.record"
+        />
         <p v-for="(log, index) in logs.slice(-12)" :key="index">{{ log }}</p>
         <p v-if="!logs.length" class="muted">暂无对局记录</p>
       </details>

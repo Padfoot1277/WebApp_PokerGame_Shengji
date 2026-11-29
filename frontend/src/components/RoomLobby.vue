@@ -44,7 +44,9 @@ function record(event: Event) {
       ><label
         >玩法<select
           :value="game"
-          :disabled="!isHost || !enabled || seats.some((s) => s.ready)"
+          :disabled="
+            !isHost || !enabled || seats.some((s) => s.ready && !s.isBot)
+          "
           @change="choose"
         >
           <option value="upgrade">升级</option>
@@ -56,7 +58,7 @@ function record(event: Event) {
           :checked="recordEnabled"
           :disabled="!isHost || !enabled"
           @change="record"
-        />开启记牌器{{ game === "guandan" ? "（开发中）" : "" }}</label
+        />开启记牌器</label
       >
       <div class="buttons">
         <button
@@ -66,19 +68,13 @@ function record(event: Event) {
           添加机器人</button
         ><button
           class="secondary"
-          :disabled="
-            !isHost ||
-            !enabled ||
-            (game === 'upgrade' && !seats.some((s) => s.isBot))
-          "
+          :disabled="!isHost || !enabled || !seats.some((s) => s.isBot)"
           @click="$emit('action', 'room.remove_bot')"
         >
           移除机器人
         </button>
       </div>
-      <small v-if="game === 'guandan'"
-        >掼蛋机器人和记牌器暂未实现，操作时会提示。</small
-      ><small v-else>房主可在开局前调整设置。</small>
+      <small>房主可在开局前调整设置。</small>
     </div>
     <h3>选择座位</h3>
     <p class="hint">

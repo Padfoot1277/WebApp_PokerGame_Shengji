@@ -16,6 +16,7 @@ export interface Move {
   pass: boolean;
 }
 export interface Seat {
+  isBot?: boolean;
   name: string;
   occupied: boolean;
   online: boolean;
@@ -30,6 +31,8 @@ export interface Tribute {
   returned?: Card;
 }
 export interface View {
+  recordEnabled: boolean;
+  record: number[] | null;
   isHost?: boolean;
   hostName?: string;
   action: {

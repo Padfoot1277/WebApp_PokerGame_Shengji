@@ -9,9 +9,11 @@ import (
 )
 
 type Seat struct {
-	UID   string `json:"uid"`
-	Name  string `json:"name"`
-	Ready bool   `json:"ready"`
+	UID      string `json:"uid"`
+	Name     string `json:"name"`
+	Ready    bool   `json:"ready"`
+	IsBot    bool   `json:"isBot,omitempty"`
+	BotOrder int    `json:"botOrder,omitempty"`
 }
 type Move struct {
 	Cards   []Card   `json:"cards"`
@@ -25,25 +27,27 @@ type Tribute struct {
 	Returned *Card `json:"returned,omitempty"`
 }
 type Game struct {
-	Phase       string    `json:"phase"`
-	Seats       [4]Seat   `json:"seats"`
-	Hands       [4][]Card `json:"hands"`
-	Levels      [2]int    `json:"levels"`
-	Level       int       `json:"level"`
-	PlayingTeam int       `json:"playingTeam"`
-	Round       int       `json:"round"`
-	Turn        int       `json:"turn"`
-	LastSeat    int       `json:"lastSeat"`
-	Last        *Move     `json:"last"`
-	Moves       [4]*Move  `json:"moves"`
-	Previous    [4]*Move  `json:"previous"`
-	Passes      int       `json:"passes"`
-	Finish      []int     `json:"finish"`
-	LastFinish  []int     `json:"lastFinish"`
-	Tributes    []Tribute `json:"tributes"`
-	Result      string    `json:"result"`
-	Notice      string    `json:"notice"`
-	Version     int       `json:"version"`
+	RecordEnabled bool      `json:"recordEnabled"`
+	Played        []Card    `json:"played"`
+	Phase         string    `json:"phase"`
+	Seats         [4]Seat   `json:"seats"`
+	Hands         [4][]Card `json:"hands"`
+	Levels        [2]int    `json:"levels"`
+	Level         int       `json:"level"`
+	PlayingTeam   int       `json:"playingTeam"`
+	Round         int       `json:"round"`
+	Turn          int       `json:"turn"`
+	LastSeat      int       `json:"lastSeat"`
+	Last          *Move     `json:"last"`
+	Moves         [4]*Move  `json:"moves"`
+	Previous      [4]*Move  `json:"previous"`
+	Passes        int       `json:"passes"`
+	Finish        []int     `json:"finish"`
+	LastFinish    []int     `json:"lastFinish"`
+	Tributes      []Tribute `json:"tributes"`
+	Result        string    `json:"result"`
+	Notice        string    `json:"notice"`
+	Version       int       `json:"version"`
 }
 
 func NewGame() Game {
@@ -152,6 +156,7 @@ func (g *Game) Deal() error {
 		g.Hands[i] = append([]Card{}, deck[i*27:(i+1)*27]...)
 		g.Seats[i].Ready = false
 	}
+	g.Played = nil
 	g.Round++
 	g.Phase = "play"
 	g.Last = nil
@@ -311,6 +316,7 @@ func (g *Game) Play(seat int, ids []int, key string) error {
 	g.LastSeat = seat
 	g.Passes = 0
 	g.remove(seat, cards)
+	g.Played = append(g.Played, cards...)
 	g.Notice = g.Seats[seat].Name + "：" + chosen.Label
 	if len(g.Hands[seat]) == 0 {
 		g.Finish = append(g.Finish, seat)

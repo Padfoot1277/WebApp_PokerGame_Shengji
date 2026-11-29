@@ -65,7 +65,7 @@ func (m *Manager) roomAction(r *room, c transport.Client, typ string, raw json.R
 				return errors.New("请选择离线座位")
 			}
 			target := g.Seats[*p.Seat]
-			if target.UID == "" || r.clients[target.UID] != nil {
+			if target.UID == "" || target.IsBot || r.clients[target.UID] != nil {
 				return errors.New("只能申请接替离线玩家")
 			}
 			a.Kind = "replace"
@@ -162,14 +162,16 @@ func (r *room) completeAction() error {
 	} else {
 		seats := r.Game.Seats
 		for i, s := range seats {
-			if r.clients[s.UID] == nil {
+			if !s.IsBot && r.clients[s.UID] == nil {
 				seats[i] = Seat{}
 			} else {
 				seats[i].Ready = false
 			}
 		}
 		version := r.Game.Version
+		record := r.Game.RecordEnabled
 		r.Game = NewGame()
+		r.Game.RecordEnabled = record
 		r.Game.Seats = seats
 		r.Game.Version = version
 		r.Game.Notice = "在线牌手已全部同意结束本场，级数重置为2，离线座位已释放"

@@ -108,14 +108,20 @@ func TestHostSettingsSwitchAndGuandanPlaceholders(t *testing.T) {
 	}
 	bg, _ := dial("/ws/guandan", "second", hb["token"].(string))
 	state(t, bg, -1)
+	if command(t, bg, "room.add_bot", map[string]any{}, "gd-forbidden")["ok"] != false {
+		t.Fatal("non-host added Guandan bot")
+	}
+	if command(t, bg, "room.configure", map[string]any{"recordEnabled": true}, "gd-record-forbidden")["ok"] != false {
+		t.Fatal("non-host changed Guandan recorder")
+	}
 	for _, event := range []string{"room.add_bot", "room.remove_bot", "room.configure"} {
 		payload := map[string]any{}
 		if event == "room.configure" {
 			payload["recordEnabled"] = true
 		}
 		ack := command(t, ag, event, payload, event)
-		if ack["ok"] != false || !strings.Contains(ack["message"].(string), "尚未实现") {
-			t.Fatalf("placeholder request: %v", ack)
+		if ack["ok"] != true {
+			t.Fatalf("implemented request: %v", ack)
 		}
 	}
 	if command(t, ag, "room.configure", map[string]any{"game": "upgrade"}, "back")["ok"] != true {

@@ -2,6 +2,24 @@
 import { computed } from "vue";
 import { useGameStore } from "../store/game";
 
+const props = defineProps<{ guandan?: number[] }>();
+const ranks = [
+  "2",
+  "3",
+  "4",
+  "5",
+  "6",
+  "7",
+  "8",
+  "9",
+  "10",
+  "J",
+  "Q",
+  "K",
+  "A",
+  "小王",
+  "大王",
+];
 const game = useGameStore();
 const v = computed(() => game.view);
 
@@ -23,7 +41,17 @@ const showBoard = computed(
 </script>
 
 <template>
-  <div v-if="showBoard" class="panel high-board">
+  <div v-if="props.guandan" class="guandan-record">
+    <h4>记牌器</h4>
+    <p class="hint">未打出的实体牌数量（含自己手牌）；逢人配按原点数统计。</p>
+    <div class="counts">
+      <div v-for="(rank, index) in ranks" :key="rank">
+        <span>{{ rank }}</span
+        ><strong>{{ props.guandan[index] ?? 0 }}</strong>
+      </div>
+    </div>
+  </div>
+  <div v-else-if="showBoard" class="panel high-board">
     <h4>记牌器</h4>
 
     <div v-if="record">
@@ -68,6 +96,32 @@ const showBoard = computed(
   </div>
 </template>
 <style scoped>
+.guandan-record {
+  padding: 12px 0;
+}
+.guandan-record .hint {
+  text-align: left;
+  font-size: 12px;
+  margin: 0 0 12px;
+}
+.counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  gap: 6px;
+}
+.counts > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px;
+  border: 1px solid var(--border-muted);
+  border-radius: 6px;
+  font-size: 13px;
+}
+.counts strong {
+  font-size: 18px;
+}
+
 .high-board {
   min-height: 120px;
   padding: 8px 0;
