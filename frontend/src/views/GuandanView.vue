@@ -36,7 +36,14 @@ const error = ref("");
 const selected = ref<number[]>([]);
 const returnDialog = ref<HTMLDialogElement | null>(null);
 const returnNotice = ref("");
-const returnReceipts = ref<{ from: string; to: string; card: Card }[]>([]);
+const returnReceipts = ref<
+  {
+    giver: string;
+    receiver: string;
+    tribute: Card;
+    returned: Card;
+  }[]
+>([]);
 const returnLeader = ref("");
 const returnLevel = ref(2);
 watch(
@@ -205,9 +212,10 @@ function receive(message: Message) {
         tribute.returned
           ? [
               {
-                from: player(tribute.to),
-                to: player(tribute.from),
-                card: tribute.returned,
+                giver: player(tribute.from),
+                receiver: player(tribute.to),
+                tribute: tribute.card,
+                returned: tribute.returned,
               },
             ]
           : [],
@@ -345,21 +353,40 @@ onUnmounted(() => connection.close());
     >
       <header class="return-heading">
         <span class="return-check" aria-hidden="true">✓</span>
-        <h3 id="return-dialog-title">还贡完成</h3>
+        <h3 id="return-dialog-title">进贡与还贡完成</h3>
       </header>
       <div id="return-dialog-message" class="return-message">
         <div v-if="returnReceipts.length" class="return-receipts">
-          <div
+          <article
             v-for="(receipt, index) in returnReceipts"
             :key="index"
-            class="return-receipt"
+            class="exchange-pair"
           >
-            <div class="receipt-names">
-              <span class="receipt-sender">{{ receipt.from }} 还给</span>
-              <strong>{{ receipt.to }}</strong>
+            <div class="return-receipt tribute-receipt">
+              <p class="receipt-route">
+                <strong>{{ receipt.giver }}</strong>
+                <span>进贡给</span>
+                <strong>{{ receipt.receiver }}</strong>
+              </p>
+              <GuandanCard
+                :card="receipt.tribute"
+                :level="returnLevel"
+                readonly
+              />
             </div>
-            <GuandanCard :card="receipt.card" :level="returnLevel" readonly />
-          </div>
+            <div class="return-receipt">
+              <p class="receipt-route">
+                <strong>{{ receipt.receiver }}</strong>
+                <span>还牌给</span>
+                <strong>{{ receipt.giver }}</strong>
+              </p>
+              <GuandanCard
+                :card="receipt.returned"
+                :level="returnLevel"
+                readonly
+              />
+            </div>
+          </article>
         </div>
         <p v-else>{{ returnNotice }}</p>
         <p v-if="returnReceipts.length" class="return-leader">
@@ -558,14 +585,11 @@ onUnmounted(() => connection.close());
               >
                 ✓ 已出完
               </p>
-              <p v-else class="empty-move">
-                {{
-                  view.phase === "play" && view.turn === index
-                    ? view.last
-                      ? "等待出牌"
-                      : "领出"
-                    : "—"
-                }}
+              <p
+                v-else-if="view.phase === 'play' && view.turn === index"
+                class="empty-move"
+              >
+                {{ view.last ? "等待出牌" : "领出" }}
               </p>
             </article>
           </div>
@@ -687,7 +711,11 @@ onUnmounted(() => connection.close());
 </template>
 <style scoped>
 .return-dialog {
-  width: min(380px, calc(100vw - 32px));
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(420px, calc(100vw - 32px));
+  height: fit-content;
   max-height: calc(100dvh - 48px);
   overflow: auto;
   box-sizing: border-box;
@@ -729,29 +757,40 @@ onUnmounted(() => connection.close());
 }
 .return-receipts {
   display: grid;
-  gap: 10px;
+  gap: 12px;
+}
+.exchange-pair {
+  border: 1px solid #dce5dc;
+  border-radius: 12px;
+  overflow: hidden;
 }
 .return-receipt {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 16px;
-  padding: 14px 16px;
-  border: 1px solid #e0e8e1;
-  border-radius: 12px;
-  background: #f5f8f4;
+  gap: 12px;
+  padding: 12px 14px;
+  background: #edf5ef;
 }
-.receipt-names {
-  display: grid;
-  gap: 3px;
+.tribute-receipt {
+  background: #faf7ef;
+  border-bottom: 1px solid #e0e8e1;
+}
+.receipt-route {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
   min-width: 0;
+  margin: 0;
+  font-size: 14px;
 }
-.receipt-sender {
+.receipt-route span {
   font-size: 12px;
   color: var(--text-muted);
 }
-.receipt-names strong {
-  font-size: 16px;
+.receipt-route strong {
+  overflow-wrap: anywhere;
 }
 .return-receipt :deep(.gd-card) {
   flex-shrink: 0;
@@ -759,7 +798,7 @@ onUnmounted(() => connection.close());
   min-width: 48px;
   height: 48px;
 }
-.return-receipt :deep(.rank) {
+.return-receipt :deep(.gd-card .rank) {
   font-size: 20px;
 }
 .return-leader {
