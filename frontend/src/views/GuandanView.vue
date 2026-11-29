@@ -105,16 +105,21 @@ const seatTags = computed(() =>
         v.tributes.some((t, i) => t.to === index && !v.returned[i]))
     )
       tags.push({ key: "turn", text: "⏳", label: "轮到", tone: "turn" });
-    const pattern = displayedMoves.value?.[index]?.pattern;
-    if (pattern && !displayedMoves.value?.[index]?.pass) {
-      const label = patternNames[pattern.kind] || "出牌";
-      tags.push({ key: "pattern", text: label, label });
-    }
     const seat = v.seats[index];
     if (seat?.place) {
       const label =
         ["", "头游", "二游", "三游", "末游"][seat.place] || "已出完";
-      tags.push({ key: "place", text: label, label });
+      tags.push({
+        key: "place",
+        text: seat.count === 0 ? `✓ ${label}` : label,
+        label: seat.count === 0 ? `已出完，${label}` : label,
+        tone: "finished",
+      });
+    }
+    const pattern = displayedMoves.value?.[index]?.pattern;
+    if (pattern && !displayedMoves.value?.[index]?.pass) {
+      const label = patternNames[pattern.kind] || "出牌";
+      tags.push({ key: "pattern", text: label, label });
     }
     if (between.value && seat?.ready)
       tags.push({ key: "ready", text: "已准备", label: "已准备" });
@@ -453,6 +458,8 @@ onUnmounted(() => connection.close());
                 active: view.phase === 'play' && view.turn === index,
                 mine: index === mySeat,
                 biggest: !!view.last && view.lastSeat === index,
+                finished:
+                  !!view.seats[index]?.place && view.seats[index]?.count === 0,
               }"
             >
               <header>
@@ -476,6 +483,14 @@ onUnmounted(() => connection.close());
                     :level="view.level"
                     readonly /></template
               ></template>
+              <p
+                v-else-if="
+                  view.seats[index]?.place && view.seats[index]?.count === 0
+                "
+                class="finished-note"
+              >
+                ✓ 已出完
+              </p>
               <p v-else class="empty-move">
                 {{
                   view.phase === "play" && view.turn === index
@@ -792,6 +807,29 @@ label {
 }
 .seat.mine {
   box-shadow: inset 0 -3px #21846b;
+}
+.seat.finished {
+  background: #e7e9eb;
+  border-color: #c4c9ce;
+  color: #59636d;
+}
+.seat.finished.biggest {
+  border-color: #9062dd;
+}
+.seat.finished.mine {
+  box-shadow: inset 0 -3px #9aa3ab;
+}
+.seat.finished .remaining-count,
+.seat.finished :deep(.chip.finished) {
+  background: #d1d6db;
+  color: #394550;
+  font-weight: 700;
+}
+.finished-note {
+  padding: 10px 0;
+  color: #4b5864;
+  font-size: 14px;
+  font-weight: 600;
 }
 .pass {
   color: #65796f;
