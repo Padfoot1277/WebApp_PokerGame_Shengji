@@ -21,9 +21,13 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ action: [type: string, payload?: unknown] }>();
 function choose(event: Event) {
-  const el = event.target as HTMLSelectElement;
+  const el = event.target as HTMLInputElement;
   emit("action", "room.configure", { game: el.value });
-  el.value = props.game;
+  el.closest(".game-options")
+    ?.querySelectorAll<HTMLInputElement>('input[type="radio"]')
+    .forEach((input) => {
+      input.checked = input.value === props.game;
+    });
 }
 function record(event: Event) {
   const el = event.target as HTMLInputElement;
@@ -40,19 +44,29 @@ function record(event: Event) {
     <div class="settings">
       <strong>{{
         isHost ? "你是房主" : `房主：${hostName || "等待房主"}`
-      }}</strong
-      ><label
-        >玩法<select
-          :value="game"
-          :disabled="
-            !isHost || !enabled || seats.some((s) => s.ready && !s.isBot)
-          "
-          @change="choose"
+      }}</strong>
+      <div class="game-options" role="radiogroup" aria-label="玩法">
+        <span aria-hidden="true">玩法</span>
+        <label
+          v-for="option in [
+            { value: 'upgrade', label: '升级' },
+            { value: 'guandan', label: '掼蛋' },
+          ]"
+          :key="option.value"
         >
-          <option value="upgrade">升级</option>
-          <option value="guandan">掼蛋</option>
-        </select></label
-      ><label
+          <input
+            type="radio"
+            :name="`room-game-${roomId}`"
+            :value="option.value"
+            :checked="game === option.value"
+            :disabled="
+              !isHost || !enabled || seats.some((s) => s.ready && !s.isBot)
+            "
+            @change="choose"
+          />{{ option.label }}
+        </label>
+      </div>
+      <label
         ><input
           type="checkbox"
           :checked="recordEnabled"
@@ -147,13 +161,14 @@ function record(event: Event) {
   gap: 6px;
   align-items: center;
 }
-select {
-  padding: 8px;
-  border: 1px solid #cad9cf;
-  border-radius: 8px;
-  background: white;
-  font: inherit;
-  color: inherit;
+.game-options {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+.game-options input {
+  margin: 0;
 }
 .settings small {
   width: 100%;
