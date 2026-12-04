@@ -1,9 +1,6 @@
 package guandan
 
-import (
-	"fmt"
-	"sort"
-)
+import "sort"
 
 type botOption struct {
 	IDs     []int
@@ -14,19 +11,33 @@ func candidateOptions(g *Game, seat int) []botOption {
 	hand := append([]Card(nil), g.Hands[seat]...)
 	sort.Slice(hand, func(i, j int) bool { return hand[i].ID < hand[j].ID })
 	options := []botOption{}
-	seen := map[string]bool{}
+	position := make(map[int]uint, len(hand))
+	for j, c := range hand {
+		position[c.ID] = uint(j)
+	}
+	seen := map[uint32]bool{}
 	consider := func(cards []Card) {
+		if len(cards) == 0 || len(cards) > 10 {
+			return
+		}
+		var mask uint32
+		for _, c := range cards {
+			mask |= 1 << position[c.ID]
+		}
+		if seen[mask] {
+			return
+		}
+		seen[mask] = true
+		var ids []int
 		for _, p := range Patterns(cards, g.Level) {
-			ids := []int{}
-			for _, c := range cards {
-				ids = append(ids, c.ID)
+			if ids == nil {
+				ids = make([]int, len(cards))
+				for i, c := range cards {
+					ids[i] = c.ID
+				}
+				sort.Ints(ids)
 			}
-			sort.Ints(ids)
-			signature := fmt.Sprint(ids) + p.Key
-			if !seen[signature] {
-				seen[signature] = true
-				options = append(options, botOption{IDs: ids, Pattern: p})
-			}
+			options = append(options, botOption{IDs: ids, Pattern: p})
 		}
 	}
 	consider(hand)
@@ -34,34 +45,63 @@ func candidateOptions(g *Game, seat int) []botOption {
 	for _, c := range hand {
 		consider([]Card{c})
 	}
-	// Natural cards first, then fill non-joker deficits with heart level cards.
-	template := func(want map[int]int, suit string) {
-		cards := []Card{}
-		wilds := []Card{}
-		for _, c := range hand {
-			if wild(c, g.Level) {
-				wilds = append(wilds, c)
-			}
+	// Index once per hand. Keep a second physical choice when spending a
+	// wildcard instead of a natural card leaves a four-of-a-kind intact.
+	var natural [17][]Card
+	var wilds []Card
+	for _, c := range hand {
+		if wild(c, g.Level) {
+			wilds = append(wilds, c)
+		} else {
+			natural[c.Rank] = append(natural[c.Rank], c)
 		}
+	}
+	template := func(want map[int]int, suit string) {
+		var cards []Card
 		missing := 0
 		for rank := 2; rank <= 16; rank++ {
 			need := want[rank]
-			for _, c := range hand {
-				if need > 0 && !wild(c, g.Level) && c.Rank == rank && (suit == "" || c.Suit == suit) {
+			if need == 0 {
+				continue
+			}
+			for _, c := range natural[rank] {
+				if suit == "" || c.Suit == suit {
 					cards = append(cards, c)
 					need--
+					if need == 0 {
+						break
+					}
 				}
 			}
-			if need > 0 && rank >= 15 {
+			missing += need
+			if (need > 0 && rank >= 15) || missing > len(wilds) {
 				return
 			}
-			missing += need
 		}
-		if missing > len(wilds) {
-			return
-		}
+		naturalCount := len(cards)
 		cards = append(cards, wilds[:missing]...)
 		consider(cards)
+		if missing == len(wilds) || len(want) == 1 {
+			return
+		}
+		for i := 0; i < naturalCount; i++ {
+			card := cards[i]
+			// Substitute exactly enough cards to leave a natural bomb.
+			rank := card.Rank
+			if i > 0 && rank == cards[i-1].Rank {
+				continue
+			}
+			keep := 4 - (len(natural[rank]) - want[rank])
+			if len(natural[rank]) < 4 || keep <= 0 || keep > len(wilds)-missing || keep > naturalCount-i {
+				continue
+			}
+			if cards[i+keep-1].Rank != rank {
+				continue
+			}
+			alternative := append([]Card(nil), cards...)
+			copy(alternative[i:i+keep], wilds[missing:missing+keep])
+			consider(alternative)
+		}
 	}
 	for rank := 2; rank <= 16; rank++ {
 		for n := 2; n <= 10; n++ {

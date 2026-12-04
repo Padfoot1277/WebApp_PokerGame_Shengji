@@ -25,6 +25,7 @@ type botSearch struct {
 	options   [4]map[uint32][]botOption
 	groups    [4][]optionMask
 	costs     [4]map[uint32]float64
+	wildcards [4]uint32
 	costNodes [4]int
 	nodes     int
 }
@@ -37,6 +38,37 @@ func newBotSearch(g *Game, seat int, config botConfig) *botSearch {
 		s.costs[i] = map[uint32]float64{0: 0}
 		for j, c := range h {
 			s.index[i][c.ID] = uint(j)
+			if wild(c, g.Level) {
+				s.wildcards[i] |= 1 << j
+			}
+		}
+		// Templates choose the first matching physical copies. The reverse
+		// assignment lets disjoint groups share a rank (or each use one
+		// heart level card) in the hand partition estimate.
+		type face struct {
+			rank int
+			suit string
+		}
+		buckets := map[face][]uint{}
+		for j, c := range h {
+			suit := ""
+			if wild(c, g.Level) {
+				suit = "wild"
+			}
+			buckets[face{c.Rank, suit}] = append(buckets[face{c.Rank, suit}], uint(j))
+			buckets[face{c.Rank, c.Suit}] = append(buckets[face{c.Rank, c.Suit}], uint(j))
+		}
+		var mirror, suited [32]uint
+		for key, positions := range buckets {
+			sort.Slice(positions, func(a, b int) bool { return h[positions[a]].ID < h[positions[b]].ID })
+			for j, pos := range positions {
+				other := positions[len(positions)-1-j]
+				if key.suit == "" || key.suit == "wild" {
+					mirror[pos] = other
+				} else {
+					suited[pos] = other
+				}
+			}
 		}
 		for _, o := range s.moves(g, i) {
 			var mask uint32
@@ -44,6 +76,20 @@ func newBotSearch(g *Game, seat int, config botConfig) *botSearch {
 				mask |= 1 << s.index[i][id]
 			}
 			s.groups[i] = append(s.groups[i], optionMask{o, mask})
+			if len(o.IDs) > 1 {
+				var reverse uint32
+				for _, id := range o.IDs {
+					pos := s.index[i][id]
+					m := mirror[pos]
+					if o.Pattern.Kind == "flush" {
+						m = suited[pos]
+					}
+					reverse |= 1 << m
+				}
+				if reverse != mask {
+					s.groups[i] = append(s.groups[i], optionMask{o, reverse})
+				}
+			}
 		}
 		sort.SliceStable(s.groups[i], func(a, b int) bool { return len(s.groups[i][a].option.IDs) > len(s.groups[i][b].option.IDs) })
 	}
@@ -246,6 +292,7 @@ func (s *botSearch) children(g *Game, root bool) []rankedBotMove {
 		penalty := 0.
 		if len(o.IDs) > 0 {
 			penalty = float64(power(o.Pattern.Rank, g.Level)) * .3
+			penalty += 12 * float64(bits.OnesCount32(s.wildcards[seat]&^s.mask(&n, seat)))
 			if tier(o.Pattern) > 0 {
 				penalty += 18
 			}
@@ -296,11 +343,61 @@ func (s *botSearch) search(g *Game, depth int, alpha, beta float64) float64 {
 	}
 	return best
 }
+
+// Look at both halves of a two-play exit. Generating the finishing
+// combination first can reveal a legal opening with physical cards that
+// the canonical templates would have taken from that finishing hand.
+func (s *botSearch) twoPlayExit(g *Game, seat int) (botOption, bool) {
+	hand := g.Hands[seat]
+	if len(hand) < 2 || len(hand) > 20 || (g.Last != nil && g.LastSeat%2 == seat%2) {
+		return botOption{}, false
+	}
+	checked := map[uint32]bool{}
+	for _, finish := range s.moves(g, seat) {
+		if len(hand)-len(finish.IDs) > 10 || len(hand) == len(finish.IDs) {
+			continue
+		}
+		var mask uint32
+		for _, id := range finish.IDs {
+			mask |= 1 << s.index[seat][id]
+		}
+		if checked[mask] {
+			continue
+		}
+		checked[mask] = true
+		lead := make([]Card, 0, len(hand)-len(finish.IDs))
+		for j, c := range hand {
+			if mask&(1<<j) == 0 {
+				lead = append(lead, c)
+			}
+		}
+		for _, p := range Patterns(lead, g.Level) {
+			if g.Last != nil && !Beats(p, *g.Last.Pattern, g.Level) {
+				continue
+			}
+			if s.canBeat(g, (seat+1)%4, p) || s.canBeat(g, (seat+3)%4, p) {
+				continue
+			}
+			ids := make([]int, len(lead))
+			for i, c := range lead {
+				ids[i] = c.ID
+			}
+			return botOption{ids, p}, true
+		}
+	}
+	return botOption{}, false
+}
+
 func strategicMove(g *Game, seat int, config botConfig) ([]int, string) {
 	// Always take an immediately legal finish, including a wildcard declaration.
-	for _, o := range candidateOptions(g, seat) {
-		if len(o.IDs) == len(g.Hands[seat]) && (g.Last == nil || Beats(o.Pattern, *g.Last.Pattern, g.Level)) {
-			return o.IDs, o.Pattern.Key
+	for _, p := range Patterns(g.Hands[seat], g.Level) {
+		if g.Last == nil || Beats(p, *g.Last.Pattern, g.Level) {
+			ids := make([]int, len(g.Hands[seat]))
+			for i, c := range g.Hands[seat] {
+				ids[i] = c.ID
+			}
+			sort.Ints(ids)
+			return ids, p.Key
 		}
 	}
 	s := newBotSearch(g, seat, config)
@@ -312,6 +409,9 @@ func strategicMove(g *Game, seat int, config botConfig) ([]int, string) {
 		if option, solved := s.solveEndgame(g, config.EndNodes); solved {
 			return option.IDs, option.Pattern.Key
 		}
+	}
+	if option, ok := s.twoPlayExit(g, seat); ok {
+		return option.IDs, option.Pattern.Key
 	}
 	choices := s.children(g, true)
 	if len(choices) == 0 {

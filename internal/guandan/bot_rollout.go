@@ -1,6 +1,9 @@
 package guandan
 
-import "math"
+import (
+	"math"
+	"math/bits"
+)
 
 // One cooperative and one simple opponent model guard against a line that only
 // works when all four seats play exactly as the current heuristic expects.
@@ -34,7 +37,7 @@ func (s *botSearch) rolloutPick(g *Game, simple bool) botOption {
 	var best botOption
 	value := math.Inf(-1)
 	if g.Last != nil {
-		value = -s.handCost(g, seat, s.mask(g, seat)) * 120
+		value = -s.handCost(g, seat, s.mask(g, seat))*120 + 12*float64(bits.OnesCount32(s.mask(g, seat)&s.wildcards[seat]))
 		if g.LastSeat%2 == seat%2 {
 			value += 100
 		}
@@ -57,6 +60,7 @@ func (s *botSearch) rolloutPick(g *Game, simple bool) botOption {
 			mask &^= 1 << s.index[seat][id]
 		}
 		score := -s.handCost(g, seat, mask)*120 + float64(len(o.IDs))*3
+		score += 12 * float64(bits.OnesCount32(mask&s.wildcards[seat]))
 		enemyCan := false
 		enemyFinish := false
 		mateFinish := false
