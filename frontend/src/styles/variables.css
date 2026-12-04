@@ -9,6 +9,8 @@
   --color-error: #b14539;
   --color-notice: #26765c;
   --panel-gap: 16px;
+  --hand-rank-size: 18px;
+  --hand-suit-size: 12px;
   --radius: 14px;
   font-family: system-ui, "Microsoft YaHei", sans-serif;
   line-height: 1.5;

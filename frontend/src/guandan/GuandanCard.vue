@@ -61,17 +61,17 @@ defineEmits<{ toggle: [id: number] }>();
     background 0.15s;
 }
 .rank {
-  font-size: 20px;
+  font-size: var(--hand-rank-size);
   font-weight: 500;
 }
 .suit {
-  font-size: 14px;
+  font-size: var(--hand-suit-size);
 }
 .red .suit {
   color: #e53935;
 }
 .joker .rank {
-  font-size: 15px;
+  font-size: 13px;
 }
 .level,
 .joker {
@@ -106,5 +106,8 @@ span.gd-card {
 }
 span.gd-card .rank {
   font-size: 16px;
+}
+span.gd-card .suit {
+  font-size: 14px;
 }
 </style>

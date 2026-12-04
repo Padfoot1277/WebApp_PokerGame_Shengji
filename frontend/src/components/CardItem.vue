@@ -125,12 +125,12 @@ function onClick(e: MouseEvent) {
 }
 
 .rank {
-  font-size: 20px;
+  font-size: var(--hand-rank-size);
   font-weight: 500;
 }
 
 .suit {
-  font-size: 14px;
+  font-size: var(--hand-suit-size);
 }
 .card.unavailable {
   opacity: 0.6;
