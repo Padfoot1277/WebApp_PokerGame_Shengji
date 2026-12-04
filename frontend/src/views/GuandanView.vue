@@ -535,13 +535,12 @@ onUnmounted(() => connection.close());
         {{ guide }}
       </div>
       <div
-        v-if="view.phase !== 'lobby'"
         class="play-workspace"
         :class="{
-          'has-hand': ['play', 'tribute', 'return'].includes(view.phase),
+          'has-table': view.phase !== 'lobby',
         }"
       >
-        <section class="panel table-dock">
+        <section v-if="view.phase !== 'lobby'" class="panel table-dock">
           <div class="table-heading"><strong>牌桌</strong></div>
           <div class="table">
             <article
@@ -594,11 +593,13 @@ onUnmounted(() => connection.close());
             </article>
           </div>
         </section>
-        <div
-          v-if="['play', 'tribute', 'return'].includes(view.phase)"
-          class="hand-workspace"
-        >
-          <section v-if="mySeat >= 0" class="panel hand-panel">
+        <div class="hand-workspace">
+          <section
+            v-if="
+              ['play', 'tribute', 'return'].includes(view.phase) && mySeat >= 0
+            "
+            class="panel hand-panel"
+          >
             <header class="hand-heading">
               <h3>我的手牌</h3>
               <button
@@ -677,35 +678,42 @@ onUnmounted(() => connection.close());
               </button>
             </div>
           </section>
-          <section v-else class="panel muted">观战中</section>
+          <section
+            v-else-if="['play', 'tribute', 'return'].includes(view.phase)"
+            class="panel muted"
+          >
+            观战中
+          </section>
+          <details class="panel records">
+            <summary>
+              {{
+                view.recordEnabled && view.phase !== "lobby"
+                  ? "记牌器与对局记录"
+                  : "对局记录"
+              }}
+            </summary>
+            <Record
+              v-if="view.recordEnabled && view.record"
+              :guandan="view.record"
+            />
+            <h4 v-if="view.exchangeLog?.length">本局进贡与还贡</h4>
+            <p
+              v-for="(event, index) in view.exchangeLog ?? []"
+              :key="`exchange-${index}`"
+            >
+              {{ event }}
+            </p>
+            <h4 v-if="view.exchangeLog?.length && logs.length">其他对局消息</h4>
+            <p v-for="(log, index) in logs.slice(-12)" :key="index">
+              {{ log }}
+            </p>
+            <p v-if="!logs.length && !view.exchangeLog?.length" class="muted">
+              暂无对局记录
+            </p>
+          </details>
+          <GameRules game="guandan" />
         </div>
       </div>
-      <details class="panel records">
-        <summary>
-          {{
-            view.recordEnabled && view.phase !== "lobby"
-              ? "记牌器与对局记录"
-              : "对局记录"
-          }}
-        </summary>
-        <Record
-          v-if="view.recordEnabled && view.record"
-          :guandan="view.record"
-        />
-        <h4 v-if="view.exchangeLog?.length">本局进贡与还贡</h4>
-        <p
-          v-for="(event, index) in view.exchangeLog ?? []"
-          :key="`exchange-${index}`"
-        >
-          {{ event }}
-        </p>
-        <h4 v-if="view.exchangeLog?.length && logs.length">其他对局消息</h4>
-        <p v-for="(log, index) in logs.slice(-12)" :key="index">{{ log }}</p>
-        <p v-if="!logs.length && !view.exchangeLog?.length" class="muted">
-          暂无对局记录
-        </p>
-      </details>
-      <GameRules game="guandan" />
     </template>
   </div>
 </template>
@@ -911,6 +919,15 @@ label {
   gap: 12px;
   align-items: start;
 }
+.table-dock {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 3;
+  max-height: 60vh;
+  max-height: 60svh;
+  overflow: auto;
+  box-shadow: 0 5px 18px #193c2420;
+}
 .hand-workspace {
   display: flex;
   flex-direction: column;
@@ -1048,13 +1065,16 @@ label {
   line-height: 1.7;
 }
 @media (min-width: 760px) {
-  .play-workspace.has-hand {
+  .play-workspace.has-table {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
 @media (max-width: 759px) {
   .gd-view {
     gap: 10px;
+  }
+  .play-workspace {
+    display: contents;
   }
   .seat {
     padding: 6px;
